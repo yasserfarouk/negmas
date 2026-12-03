@@ -533,6 +533,15 @@ class NegotiatorMechanismInterface:
         """Returns the parameters used to initialize the mechanism."""
         return self._mechanism.params
 
+    @property
+    def action_constraints(self) -> tuple:
+        """The `ActionConstraint` objects every action must satisfy."""
+        return self._mechanism.action_constraints
+
+    def is_valid_action(self, action: Any, negotiator_id: str) -> bool:
+        """Whether ``action`` by ``negotiator_id`` satisfies all action constraints."""
+        return self._mechanism.is_valid_action(action, negotiator_id)
+
     def random_outcome(self) -> Outcome:
         """A single random outcome."""
         return self._mechanism.random_outcome()

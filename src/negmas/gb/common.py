@@ -33,7 +33,9 @@ GBResponse = Union[Outcome, None, Literal["continue"]]
 class GBNMI(NegotiatorMechanismInterface):
     """GBNMI implementation."""
 
-    pass
+    def is_valid_offer(self, offer: Outcome | None, negotiator_id: str) -> bool:
+        """Whether offering ``offer`` satisfies all the mechanism's constraints."""
+        return self._mechanism.is_valid_offer(offer, negotiator_id)  # type: ignore
 
 
 class ResponseType(IntEnum):

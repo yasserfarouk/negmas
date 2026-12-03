@@ -1,5 +1,5 @@
 """
-Base Constraints on offering constaints
+Base Constraints on offering constraints
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from attrs import define
 
 from negmas.gb.common import GBState, ThreadState
+from negmas.offer_constraints import OfferConstraint
 
 __all__ = [
     "OfferingConstraint",
@@ -26,7 +27,7 @@ class OfferingConstraint(ABC):
         self, state: GBState | ThreadState, history: list[GBState | ThreadState]
     ) -> bool:
         """
-        Base class for all offering constaints
+        Base class for all offering constraints
 
         Args:
             offer (Outcome): Outcome to be checked for validity
@@ -59,8 +60,8 @@ class OfferingConstraint(ABC):
         """
         return AnyOfferingConstraint([self, other])
 
-    def __not__(self) -> OfferingConstraint:
-        """not  .
+    def __invert__(self) -> OfferingConstraint:
+        """Satisfied when this constraint is not.
 
         Returns:
             OfferingConstraint: The result.
@@ -68,33 +69,8 @@ class OfferingConstraint(ABC):
         return InverseOfferingConstraint(self)
 
 
-@define
-class LocalOfferingConstraint(OfferingConstraint, ABC):
-    @abstractmethod
-    def __call__(self, state: ThreadState, history: list[ThreadState]) -> bool:
-        """Make instance callable.
-
-        Args:
-            state: Current state.
-            history: List of previous thread states for context.
-
-        Returns:
-            True if the constraint is satisfied, False otherwise.
-        """
-        ...  # type: ignore
-
-    def eval_globally(self, source: str, state: GBState, history: list[GBState]):
-        """Evaluate constraint in global context by extracting the relevant thread.
-
-        Args:
-            source: Identifier of the negotiation thread to evaluate.
-            state: Current global negotiation state.
-            history: List of previous global negotiation states.
-
-        Returns:
-            True if the constraint is satisfied for the specified thread.
-        """
-        return self(state.threads[source], [_.threads[source] for _ in history])
+LocalOfferingConstraint = OfferConstraint
+"""Per-thread offering constraints are now `negmas.offer_constraints.OfferConstraint`."""
 
 
 @define
@@ -120,7 +96,7 @@ class AnyOfferingConstraint(OfferingConstraint):
 class AllOfferingConstraints(OfferingConstraint):
     """AllOfferingConstraints implementation."""
 
-    constaints: list[OfferingConstraint]
+    constraints: list[OfferingConstraint]
 
     def __call__(self, *args, **kwargs) -> bool:
         """Make instance callable.
@@ -132,7 +108,7 @@ class AllOfferingConstraints(OfferingConstraint):
         Returns:
             bool: The result.
         """
-        return all([_(*args, **kwargs) for _ in self.constaints])
+        return all([_(*args, **kwargs) for _ in self.constraints])
 
 
 @define

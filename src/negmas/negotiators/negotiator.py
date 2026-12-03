@@ -15,6 +15,7 @@ from negmas.events import Notifiable, Notification
 from negmas.types import Rational
 
 if TYPE_CHECKING:
+    from negmas.action_constraints import ActionConstraint
     from negmas.outcomes import Outcome
     from negmas.preferences import BaseUtilityFunction, Preferences
     from negmas.situated import Agent
@@ -505,6 +506,29 @@ class Negotiator(Rational, Notifiable, Generic[TNMI, TState]):
             - The default behavior is to do nothing.
             - Override this to hook some action
 
+        """
+
+    def on_action_refused(
+        self,
+        state: TState,
+        action: Any,
+        violated: list[ActionConstraint],
+        will_retry: bool,
+    ) -> None:
+        """
+        A call back called when the mechanism refuses an action because it violates
+        the mechanism's action constraints (see `negmas.action_constraints`).
+
+        Args:
+            state: `MechanismState` giving current state of the negotiation.
+            action: The refused action (for SAO a `SAOResponse`, for GB an offer).
+            violated: The constraints it violated.
+            will_retry: True if the negotiator will now be asked again; False if the
+                mechanism will raise or replace the action with its null action.
+
+        Remarks:
+            - The default behavior is to do nothing.
+            - Override this to learn from refusals; it is called before asking again.
         """
 
     def on_round_end(self, state: TState) -> None:

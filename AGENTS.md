@@ -164,6 +164,14 @@ You must do the following steps for doing a release:
 10. after pypi is updated from github actions confim the version.
 11. make a release on github which includes the changes for this release from HISTORY.rst.
 
+## Offer constraints and their adapter
+
+When adding an offer constraint to `src/negmas/offer_constraints.py`, add it to
+`ALL_OFFER_CONSTRAINT_TYPES` and make sure `ConstrainedNegotiatorAdapter`
+(`src/negmas/gb/adapters/constrained.py`) still produces only allowed offers under it.
+`tests/core/test_offer_constraints.py` fails if a constraint is missing from the list
+and runs the adapter against every listed type.
+
 ## Known issues to fix later
 
 Found while integrating the Genius frequency opponent models into an RL negotiator

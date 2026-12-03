@@ -235,6 +235,10 @@ class SAONMI(NegotiatorMechanismInterface):
         """Returns offers exchanged in order"""
         return self._mechanism.offers  # type: ignore
 
+    def is_valid_offer(self, offer: Outcome | None, negotiator_id: str) -> bool:
+        """Whether offering ``offer`` satisfies all the mechanism's constraints."""
+        return self._mechanism.is_valid_offer(offer, negotiator_id)  # type: ignore
+
     def negotiator_offers(self, negotiator_id: str) -> list[Outcome]:
         """Get all offers made by a specific negotiator.
 

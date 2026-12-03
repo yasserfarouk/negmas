@@ -168,6 +168,11 @@ class ModularNegotiator(Negotiator):
         for c in self._components:
             c.on_negotiation_end(state)
 
+    def on_action_refused(self, state, action, violated, will_retry) -> None:
+        """Called when the mechanism refuses an action (forwarded to components)."""
+        for c in self._components:
+            c.on_action_refused(state, action, violated, will_retry)
+
     def on_mechanism_error(self, state: MechanismState) -> None:
         """
         A call back called whenever an error happens in the mechanism. The error and its explanation are accessible in

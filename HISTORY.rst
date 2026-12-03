@@ -6,6 +6,47 @@ Unreleased
 
 **New:**
 
+* [mechanisms] Action constraints: rules every action must satisfy, given as
+  ``action_constraints=`` or added/removed at any time
+  (``add_action_constraint``/``remove_action_constraint``). A violating action
+  is reported to the negotiator (new callback ``on_action_refused``), asked
+  again up to ``action_constraint_retries`` times, then either raises
+  ``ActionConstraintViolation`` (handled like an exception raised by the
+  negotiator) or is replaced by the protocol's null action
+  (``on_action_constraint_violation="raise"|"none"``, overridable per
+  constraint). Generic layer in ``negmas.action_constraints``; NMIs expose
+  ``action_constraints`` and ``is_valid_action``.
+* [sao, gb] Offer constraints (``negmas.offer_constraints``) for mechanisms with
+  offers: ``NoRepeatedSelfOffers``, ``NoRepeatedOldSelfOffers``,
+  ``NoRepeatedRejectedSelfOffers``, ``NoRepeatedOldRejectedSelfOffers``,
+  ``NoOfferingJustRejectedOutcome``, ``RepeatLastOfferOnly`` and
+  ``RepeatFinalOfferOnly``. Checks are O(1): SAO and GB keep an incremental
+  per-negotiator ``OfferRecord``. ``is_valid_offer`` on mechanisms, NMIs and
+  negotiators.
+* [gb] ``ConstrainedNegotiatorAdapter`` makes any SAO negotiator respect its
+  mechanism's offer constraints by replacing refused offers with the nearest
+  allowed outcome. ``NearestOutcomeSelector`` (shared with
+  ``TAUNegotiatorAdapter``) measures "nearest" in utility, in the outcome
+  space, or any weighted mix (``utility_weight``, ``outcome_weight``), and
+  samples large outcome spaces instead of enumerating them.
+
+**Changed:**
+
+* [sao] ``allow_offering_just_rejected_outcome=False`` is now implemented as a
+  ``NoOfferingJustRejectedOutcome(on_violation="none")`` constraint (same
+  behaviour).
+* [gb] Per-thread offering constraints are now offer constraints:
+  ``UniqueOffers`` is ``NoRepeatedSelfOffers``, ``LocalOfferingConstraint`` is
+  ``OfferConstraint``, and ``RepeatLastOfferOnly``/``RepeatFinalOfferOnly``
+  moved to ``negmas.offer_constraints`` (old import paths still work).
+  ``GBMechanism(local_constraint_type=...)`` adds the constraint with
+  ``on_violation="none"`` (the old behaviour). Custom local constraints written
+  against the old ``(thread_state, history)`` signature must be ported to
+  ``check(offer, negotiator_id, mechanism)``.
+* [gb] ``TAUNegotiatorAdapter`` and the new adapter share a
+  ``NegotiatorAdapter`` base; ``UtilityAdapter`` uses ``NearestOutcomeSelector``
+  (``worse_switching_threshold`` is ignored).
+
 * [outcomes] A constraint may provide ``repair(outcome)`` returning an outcome
   that satisfies it (or ``None``). ``CartesianOutcomeSpace.repair()`` applies
   the hooks of the violated constraints, and ``random_outcome()``, ``sample()``
@@ -19,6 +60,17 @@ Unreleased
 
 **Bug Fixes:**
 
+* [gb] GB mechanisms ignored ``ignore_negotiator_exceptions`` (it was
+  overwritten with ``enforce_issue_types`` and never passed on) and did not
+  handle negotiator exceptions at all; they now end the negotiation with an
+  error like SAO does. ``end_on_no_response`` was overwritten the same way.
+* [gb] ``RepeatLastOfferOnly`` could not be instantiated, ``AllOfferingConstraints``
+  misspelled its field and ``~constraint`` did not work (``__not__`` instead of
+  ``__invert__``).
+* [gb] ``TAUNegotiatorAdapter.on_negotiation_end`` called the base negotiator's
+  ``on_negotiation_start``.
+* [outcomes] ``generalized_minkowski_distance`` counted matching (instead of
+  differing) categorical values as distance 1.
 * [outcomes] ``CartesianOutcomeSpace.is_valid`` (and ``in``, and so the SAO
   offer check) ignored the space's constraints.
 * [preferences] Searching a constrained space for extreme outcomes crashed

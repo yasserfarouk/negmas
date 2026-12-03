@@ -97,6 +97,12 @@ class Component:
         A call back called at each negotiation end
         """
 
+    def on_action_refused(self, state, action, violated, will_retry) -> None:
+        """
+        Called when the mechanism refuses an action of the parent negotiator because it
+        violates an action constraint (see `Negotiator.on_action_refused`).
+        """
+
     def on_mechanism_error(self, state: MechanismState) -> None:
         """
         A call back called whenever an error happens in the mechanism. The error and its explanation are accessible in
