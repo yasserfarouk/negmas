@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Callable
 from attrs import define
 
 from negmas.common import TraceElement
+from negmas.events import Event
+from negmas.helpers import exception2str
 from negmas.helpers import humanize_time
 from negmas.helpers.types import get_full_type_name, instantiate
 from negmas.mechanisms import Mechanism, MechanismStepResult
@@ -18,6 +20,7 @@ from negmas.preferences import BaseUtilityFunction, Preferences
 
 from ..common import GBAction, GBResponse, GBState, ResponseType, ThreadState, GBNMI
 from ..constraints.base import LocalOfferingConstraint, OfferingConstraint
+from negmas.offer_constraints import OfferingMechanismMixin
 from ..evaluators.base import EvaluationStrategy, LocalEvaluationStrategy, all_accept
 from negmas.gb.negotiators.base import GBNegotiator
 
@@ -39,7 +42,6 @@ class GBThread:
     indx: int
     state: ThreadState
     evaluator: LocalEvaluationStrategy | None = None
-    constraint: LocalOfferingConstraint | None = None
 
     @property
     def accepted_offers(self) -> list[Outcome]:
@@ -58,30 +60,39 @@ class GBThread:
         Returns:
             A tuple of the updated thread state and the optional evaluation response.
         """
-        mechanism_state: GBState = self.mechanism.state  #
-        history: list[GBState] = self.mechanism.history  #
+        mechanism = self.mechanism
+        mechanism_state: GBState = mechanism.state  #
+        history: list[GBState] = mechanism.history  #
         source = self.negotiator.id
-        if action is None:
+        dest = (
+            mechanism.dest_separator.join([_.id for _ in self.responders])
+            if mechanism.dest_separator
+            else None
+        )
+
+        def _propose():
+            mechanism._current_caller = self.negotiator
             strt = perf_counter()
-            dest = (
-                self.mechanism.dest_separator.join([_.id for _ in self.responders])
-                if self.mechanism.dest_separator
-                else None
-            )
-            offer = self.negotiator.propose(mechanism_state, dest=dest)
-            self.mechanism._negotiator_times[self.negotiator.id] += (
-                perf_counter() - strt
-            )
+            try:
+                return self.negotiator.propose(mechanism_state, dest=dest)
+            finally:
+                mechanism._negotiator_times[self.negotiator.id] += perf_counter() - strt
+
+        if action is None:
+            offer = _propose()
         else:
             offer = action.get(source, None)
             if not offer:
                 offer = None
+        offer = mechanism._enforce_action_constraints(
+            self.negotiator,
+            offer,
+            mechanism_state,
+            ask_again=_propose if action is None else None,
+            null_action=lambda _: None,
+        )
         self.state.new_offer = extract_outcome(offer)
         self.state.new_data = extract_data(offer)
-        if self.constraint and not self.constraint(
-            mechanism_state.threads[source], [_.threads[source] for _ in history]
-        ):
-            self.state.new_offer = offer = None
 
         if offer is None:
             if self.mechanism._extra_callbacks:
@@ -108,6 +119,7 @@ class GBThread:
                 self.mechanism._negotiator_times[n.id] += perf_counter() - strt
         responses = []
         for responder in self.responders:
+            mechanism._current_caller = responder
             strt = perf_counter()
             responses.append(responder.respond(mechanism_state, source=source))
             self.mechanism._negotiator_times[responder.id] += perf_counter() - strt
@@ -116,6 +128,11 @@ class GBThread:
                 strt = perf_counter()
                 n.on_partner_response(mechanism_state, n.id, offer, r)  # type: ignore
                 self.mechanism._negotiator_times[n.id] += perf_counter() - strt
+        outcome = self.state.new_offer
+        mechanism._record_offer(source, outcome)
+        for responder, response in zip(self.responders, responses):
+            if response == ResponseType.REJECT_OFFER:
+                mechanism._record_rejection(source, outcome, responder.id)
         if all(_ == ResponseType.ACCEPT_OFFER for _ in responses):
             self.state.accepted_offers.append(offer)  # type: ignore
         self.state.new_responses = dict(
@@ -135,10 +152,20 @@ class GBThread:
         )
 
 
-class BaseGBMechanism(Mechanism[GBNMI, GBState, GBAction, GBNegotiator]):
+class BaseGBMechanism(
+    OfferingMechanismMixin, Mechanism[GBNMI, GBState, GBAction, GBNegotiator]
+):
     """
     Base for all Generalized Bargaining Mechanisms
     """
+
+    def offer_of(self, action: GBAction | Outcome | None) -> Outcome | None:
+        """In GB, an action is the offer itself."""
+        return extract_outcome(action)  # type: ignore
+
+    def action_for_offer(self, offer: Outcome | None) -> Outcome | None:
+        """In GB, an action is the offer itself."""
+        return offer
 
     def __init__(
         self,
@@ -179,6 +206,7 @@ class BaseGBMechanism(Mechanism[GBNMI, GBState, GBAction, GBNegotiator]):
             dynamic_entry=dynamic_entry,
             extra_callbacks=extra_callbacks,
             initial_state=GBState() if not initial_state else initial_state,
+            ignore_negotiator_exceptions=ignore_negotiator_exceptions,
             **kwargs,
         )
         self._current_state: GBState
@@ -190,8 +218,7 @@ class BaseGBMechanism(Mechanism[GBNMI, GBState, GBAction, GBNegotiator]):
         self._check_offers = check_offers
         self._enforce_issue_types = enforce_issue_types
         self._cast_offers = cast_offers
-        self._end_on_no_response = enforce_issue_types
-        self._ignore_negotiator_exceptions = enforce_issue_types
+        self._end_on_no_response = end_on_no_response
         self._parallel = parallel
         self._sync_calls = sync_calls
         self.params["check_offers"] = check_offers
@@ -234,25 +261,55 @@ class BaseGBMechanism(Mechanism[GBNMI, GBState, GBAction, GBNegotiator]):
                     f"{self.name}: Thread {thread.negotiator.name} starts after {humanize_time((perf_counter_ns() - self._start_time) / 1_000_000_000, show_ms=True) if self._start_time else 0}",
                     flush=True,
                 )
+            self._current_caller = thread.negotiator
             r = thread.run(action)
             state: GBState = self.state
             state.last_thread = idd
             return r
 
+        self._negotiator_error = None
         if not self._parallel:
             threads = self._threads
-            return {
-                thread.negotiator.id: _do_run(thread.negotiator.id, thread)
-                for thread in threads
-            }
-        # todo: make this really parallel
-        indices = [_ for _ in range(len(self._threads))]
-        shuffle(indices)
-        threads = [self._threads[_] for _ in indices]
+        else:
+            # todo: make this really parallel
+            indices = [_ for _ in range(len(self._threads))]
+            shuffle(indices)
+            threads = [self._threads[_] for _ in indices]
         results = dict()
         for t in threads:
-            results[t.negotiator.id] = _do_run(t.negotiator.id, t)
+            try:
+                results[t.negotiator.id] = _do_run(t.negotiator.id, t)
+            except Exception as ex:
+                if not self.ignore_negotiator_exceptions:
+                    raise ex
+                culprit = self._current_caller
+                self.announce(
+                    Event(
+                        "negotiator_exception", {"negotiator": culprit, "exception": ex}
+                    )
+                )
+                self._negotiator_error = (culprit, exception2str())
+                break
         return results
+
+    def _negotiator_error_result(self, state: GBState) -> MechanismStepResult | None:
+        """The step result ending the negotiation if a negotiator raised in this step.
+
+        Only set when ``ignore_negotiator_exceptions`` is True (otherwise the
+        exception propagates from `run_threads`), mirroring `SAOMechanism`.
+        """
+        error = getattr(self, "_negotiator_error", None)
+        if error is None:
+            return None
+        culprit, details = error
+        state.broken = True
+        state.has_error = True
+        state.error_details = details
+        state.erred_negotiator = culprit.id if culprit else ""
+        state.erred_agent = culprit.owner.id if culprit and culprit.owner else ""
+        return MechanismStepResult(
+            state, exceptions={state.erred_negotiator: [details]}
+        )
 
     @property
     def full_trace(self) -> list[TraceElement]:
@@ -480,7 +537,6 @@ class BaseGBMechanism(Mechanism[GBNMI, GBState, GBAction, GBNegotiator]):
                 ),
                 indx=len(self._threads),
                 evaluator=None,
-                constraint=None,
                 state=ThreadState(
                     new_offer=None,
                     new_responses={_.id: ResponseType.REJECT_OFFER for _ in responders},
@@ -569,21 +625,25 @@ class GBMechanism(BaseGBMechanism):
             dynamic_entry=dynamic_entry,
             extra_callbacks=extra_callbacks,
             initial_state=GBState() if not initial_state else initial_state,
+            ignore_negotiator_exceptions=ignore_negotiator_exceptions,
             **kwargs,
         )
         self._current_state: GBState
+        if local_constraint_type:
+            # Local offering constraints are now offer constraints. The old ones
+            # silently replaced a refused offer by None, so that is kept here.
+            local_constraint = instantiate(
+                local_constraint_type, **(local_constraint_params or dict())
+            )
+            if local_constraint.on_violation is None:
+                local_constraint.on_violation = "none"
+            self.add_action_constraint(local_constraint)
         if not constraint_params:
             constraint_params = dict()
         self._global_constraint: OfferingConstraint | None = (
             instantiate(constraint_type, **constraint_params)
             if constraint_type
             else None
-        )
-        self._local_constraint_type: type[LocalOfferingConstraint] | None = (
-            local_constraint_type
-        )
-        self._local_constraint_params = (
-            local_constraint_params if local_constraint_params else dict()
         )
         if not evaluator_params:
             evaluator_params = dict()
@@ -603,8 +663,7 @@ class GBMechanism(BaseGBMechanism):
         self._check_offers = check_offers
         self._enforce_issue_types = enforce_issue_types
         self._cast_offers = cast_offers
-        self._end_on_no_response = enforce_issue_types
-        self._ignore_negotiator_exceptions = enforce_issue_types
+        self._end_on_no_response = end_on_no_response
         self._parallel = parallel
         self._sync_calls = sync_calls
         self.params["check_offers"] = check_offers
@@ -623,10 +682,9 @@ class GBMechanism(BaseGBMechanism):
             local_evaluator_type
         )  #
         self.params["local_evaluator_params"] = local_evaluator_params
-        self.params["local_constraint_type"] = get_full_type_name(
-            local_constraint_type
-        )  #
-        self.params["local_constraint_params"] = local_constraint_params
+        # a local constraint lives in params["action_constraints"] now
+        self.params["local_constraint_type"] = None
+        self.params["local_constraint_params"] = None
         self.params["allow_negotiators_to_leave"] = allow_negotiators_to_leave
         self.allow_negotiators_to_leave = allow_negotiators_to_leave
 
@@ -653,14 +711,10 @@ class GBMechanism(BaseGBMechanism):
         if added:
             for thread in self._threads:
                 thread.responders.append(negotiator)
-            evaluator, constraint = None, None
+            evaluator = None
             if self._local_evaluator_type:
                 evaluator = instantiate(
                     self._local_evaluator_type, **self._local_evaluator_params
-                )
-            if self._local_constraint_type:
-                constraint = instantiate(
-                    self._local_constraint_type, **self._local_constraint_params
                 )
 
             thread = GBThread(
@@ -673,7 +727,6 @@ class GBMechanism(BaseGBMechanism):
                 ),
                 indx=len(self._threads),
                 evaluator=evaluator,
-                constraint=constraint,
                 state=ThreadState(
                     new_offer=None,
                     new_responses={_.id: ResponseType.REJECT_OFFER for _ in responders},
@@ -774,6 +827,8 @@ class GBMechanism(BaseGBMechanism):
             The step result containing updated state and any agreement reached.
         """
         results = self.run_threads(action)
+        if (error_result := self._negotiator_error_result(state)) is not None:
+            return error_result
         # if state.step > self.outcome_space.cardinality:
         #     self.plot()
         #     breakpoint()

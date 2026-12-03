@@ -127,6 +127,16 @@ class GBNegotiator(Negotiator[GBNMI, GBState], Generic[TNMI, TState]):
 
         """
 
+    def is_valid_offer(self, offer: Outcome | None) -> bool:
+        """Whether offering ``offer`` now satisfies the mechanism's constraints.
+
+        Always True before joining a negotiation.
+        """
+        nmi = self.nmi
+        if nmi is None:
+            return True
+        return nmi._mechanism.is_valid_offer(offer, self.id)  # type: ignore
+
     def on_partner_proposal(
         self, state: GBState, partner_id: str, offer: Outcome
     ) -> None:

@@ -31,6 +31,8 @@ _LAZY_SUBMODULES = frozenset(
         "preferences",
         "genius",
         "registry",
+        "action_constraints",
+        "offer_constraints",
     }
 )
 
@@ -39,6 +41,18 @@ _LAZY_SUBMODULES = frozenset(
 # negotiators, outcomes, gb, sao, situated, st, preferences, genius
 # Later modules override earlier ones for duplicates
 _EXPORT_TO_MODULE = {
+    "ActionConstraint": "action_constraints",
+    "ActionConstraintViolation": "action_constraints",
+    "AllActionConstraints": "action_constraints",
+    "AnyActionConstraint": "action_constraints",
+    "InverseActionConstraint": "action_constraints",
+    "OfferConstraint": "offer_constraints",
+    "OfferRecord": "offer_constraints",
+    "NoRepeatedSelfOffers": "offer_constraints",
+    "NoRepeatedOldSelfOffers": "offer_constraints",
+    "NoRepeatedRejectedSelfOffers": "offer_constraints",
+    "NoRepeatedOldRejectedSelfOffers": "offer_constraints",
+    "NoOfferingJustRejectedOutcome": "offer_constraints",
     # config (4 exports)
     "CONFIG_KEY_GENIUS_BRIDGE_JAR": "config",
     "CONFIG_KEY_JNEGMAS_JAR": "config",
@@ -621,6 +635,18 @@ def __dir__():
 
 
 __all__ = [
+    "ActionConstraint",
+    "ActionConstraintViolation",
+    "AllActionConstraints",
+    "AnyActionConstraint",
+    "InverseActionConstraint",
+    "OfferConstraint",
+    "OfferRecord",
+    "NoRepeatedSelfOffers",
+    "NoRepeatedOldSelfOffers",
+    "NoRepeatedRejectedSelfOffers",
+    "NoRepeatedOldRejectedSelfOffers",
+    "NoOfferingJustRejectedOutcome",
     # config
     "CONFIG_KEY_GENIUS_BRIDGE_JAR",
     "CONFIG_KEY_JNEGMAS_JAR",

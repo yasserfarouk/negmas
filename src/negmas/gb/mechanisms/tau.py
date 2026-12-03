@@ -94,6 +94,8 @@ class TAUMechanism(BaseGBMechanism):
 
         # print(f"Round {self._current_state.step}")
         results = self.run_threads()
+        if (error_result := self._negotiator_error_result(state)) is not None:
+            return error_result
 
         # check that the offer is not repeated
         # Find any offers that have been accepted by anyone.

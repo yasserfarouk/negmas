@@ -24,7 +24,8 @@ from ..common import TRACE_ELEMENT_MEMBERS, TraceElement
 from ..events import Event
 from ..helpers import TimeoutCaller, TimeoutError, exception2str
 from ..mechanisms import Mechanism, MechanismStepResult
-from ..outcomes.common import ExtendedOutcome, Outcome
+from ..offer_constraints import NoOfferingJustRejectedOutcome, OfferingMechanismMixin
+from ..outcomes.common import ExtendedOutcome, Outcome, extract_data, extract_outcome
 from ..outcomes.outcome_ops import cast_value_types, outcome_types_are_ok
 from .common import SAONMI, ResponseType, SAOResponse, SAOState
 from .negotiators import SAONegotiator
@@ -46,7 +47,8 @@ def return_inf():
 
 
 class SAOMechanism(
-    Mechanism[SAONMI, SAOState, SAOResponse, SAONegotiator | GBNegotiator]
+    OfferingMechanismMixin,
+    Mechanism[SAONMI, SAOState, SAOResponse, SAONegotiator | GBNegotiator],
 ):
     """
     A generalized Stacked Alternating Offers Protocol mechanism.
@@ -262,6 +264,14 @@ class SAOMechanism(
         self.check_offers = check_offers
         self._enforce_issue_types = enforce_issue_types
         self._cast_offers = cast_offers
+        if not allow_offering_just_rejected_outcome and not any(
+            isinstance(_, NoOfferingJustRejectedOutcome)
+            for _ in self._action_constraints
+        ):
+            # kept for backward compatibility: the refused offer becomes None
+            self.add_action_constraint(
+                NoOfferingJustRejectedOutcome(on_violation="none")
+            )
 
         self._last_checked_negotiator = -1
         self._current_proposer = None
@@ -475,7 +485,118 @@ class SAOMechanism(
         """Is every step corresponding to a single action by a single negotiator"""
         return self._one_offer_per_step
 
+    def offer_of(self, action: SAOResponse | None) -> Outcome | None:
+        """The offer carried by an SAO response (only a rejection carries one)."""
+        if action is None or action.response != ResponseType.REJECT_OFFER:
+            return None
+        return extract_outcome(action.outcome)
+
+    def offer_being_answered(self, negotiator_id: str) -> Outcome | None:
+        """In SAO a new offer rejects (and counters) the current offer."""
+        return self._current_state.current_offer
+
+    def action_for_offer(self, offer: Outcome | None) -> SAOResponse:
+        """The SAO response that makes ``offer``: rejecting and counter-offering it."""
+        return SAOResponse(ResponseType.REJECT_OFFER, offer)
+
+    def _negotiator_timeout(self, negotiator, times: dict[str, float]) -> float:
+        rem = self.remaining_time
+        if rem is None:
+            rem = float("inf")
+        return min(
+            self._internal_nmi.negotiator_time_limit - times[negotiator.id],
+            self._internal_nmi.step_time_limit,
+            rem,
+            self._hidden_time_limit - self.time,
+        )
+
+    def _ask_to_propose_again(
+        self,
+        negotiator: SAONegotiator | GBNegotiator,
+        times: dict[str, float],
+        dest: str | None,
+    ) -> SAOResponse:
+        """Asks a negotiator whose offer was refused for a new offer (propose only)."""
+        state = self.state_for(negotiator)
+
+        def fun():
+            # propose (not propose_, which caches one proposal per step)
+            try:
+                return negotiator.propose(state=state, dest=dest)
+            except TypeError:
+                return negotiator.propose(state=state)
+
+        timeout = self._negotiator_timeout(negotiator, times)
+        strt = time.perf_counter()
+        try:
+            if timeout is None or timeout == float("inf") or self._sync_calls:
+                offer = fun()
+            else:
+                offer = TimeoutCaller.run(fun, timeout=timeout)
+        except TimeoutError:
+            offer = None
+        finally:
+            times[negotiator.id] += time.perf_counter() - strt
+        outcome, data = extract_outcome(offer), extract_data(offer)
+        if (
+            self.check_offers
+            and outcome is not None
+            and not self.outcome_space.is_valid(outcome)
+        ):
+            outcome = None
+        return SAOResponse(ResponseType.REJECT_OFFER, outcome, data)
+
     def _safe_counter(
+        self,
+        negotiator: SAONegotiator | GBNegotiator,
+        state: SAOState,
+        times: dict[str, float],
+        action: dict[str, SAOResponse] | None,
+        exceptions: dict[str, list],
+        dest: str | None,
+        *,
+        args: tuple = tuple(),
+        kwargs: dict | None = None,
+    ) -> tuple[SAOResponse | None, bool]:
+        """Calls the negotiator, then applies the action constraints to its response."""
+        given = bool(action) and negotiator.id in action  # type: ignore
+        response, has_exceptions = self._call_negotiator(
+            negotiator, state, times, action, exceptions, dest, args=args, kwargs=kwargs
+        )
+        if has_exceptions or response is None:
+            return response, has_exceptions
+        if response.response == ResponseType.REJECT_OFFER:
+            self._record_rejection(
+                state.current_proposer, state.current_offer, negotiator.id
+            )
+        if not self._action_constraints:
+            return response, False
+        try:
+            response = self._enforce_action_constraints(
+                negotiator,
+                response,
+                self.state_for(negotiator),
+                ask_again=None
+                if given
+                else functools.partial(
+                    self._ask_to_propose_again, negotiator, times, dest
+                ),
+                null_action=lambda r: SAOResponse(r.response, None, r.data),
+            )
+        except Exception as ex:
+            exceptions[negotiator.id].append(exception2str())
+            if self.ignore_negotiator_exceptions:
+                self.announce(
+                    Event(
+                        "negotiator_exception",
+                        {"negotiator": negotiator, "exception": ex},
+                    )
+                )
+                return SAOResponse(ResponseType.END_NEGOTIATION, None), True
+            raise ex
+        return response, False
+
+    def _call_negotiator(
         self,
         negotiator: SAONegotiator | GBNegotiator,
         state: SAOState,
@@ -497,15 +618,7 @@ class SAOMechanism(
                 f"{self.name}: {negotiator.name} called after {humanize_time((time.perf_counter_ns() - self._start_time) / 1_000_000_000, show_ms=True) if self._start_time else 0}",
                 flush=True,
             )
-        rem = self.remaining_time
-        if rem is None:
-            rem = float("inf")
-        timeout = min(
-            self._internal_nmi.negotiator_time_limit - times[negotiator.id],
-            self._internal_nmi.step_time_limit,
-            rem,
-            self._hidden_time_limit - self.time,
-        )
+        timeout = self._negotiator_timeout(negotiator, times)
         given_response = action.pop(negotiator.id, None) if action else None
         if timeout is None or timeout == float("inf") or self._sync_calls:
             __strt = time.perf_counter()
@@ -818,11 +931,6 @@ class SAOMechanism(
                     )
             if resp.response == ResponseType.REJECT_OFFER:
                 proposal = resp.outcome
-                if (
-                    not self.allow_offering_just_rejected_outcome
-                    and proposal == state.current_offer
-                ):
-                    proposal = None
                 if proposal is None:
                     # Check if we should allow None offers with associated data
                     has_data = resp.data is not None and len(resp.data) > 0
@@ -848,6 +956,7 @@ class SAOMechanism(
                             other.on_partner_proposal(
                                 partner_id=neg.id, offer=proposal, state=self.state
                             )
+                self._record_offer(neg.id, proposal)
                 state.current_offer = proposal
                 state.current_data = resp.data
                 self._current_proposer = neg

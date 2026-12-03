@@ -195,6 +195,70 @@ All NegMAS mechanisms share common features:
 - ``on_negotiation_start``: Called when negotiation begins
 - ``on_negotiation_end``: Called when negotiation ends
 - ``on_round_start``/``on_round_end``: Per-round callbacks
+- ``on_action_refused``: Called when the mechanism refuses an action (see below)
+
+
+Action and Offer Constraints
+----------------------------
+
+A mechanism can be given any number of *action constraints*: rules every action
+of every negotiator must satisfy. The generic machinery is in
+``negmas.action_constraints`` (``ActionConstraint``, combinable with ``&``, ``|``
+and ``~``). Mechanisms with offers (SAO and the GB family, including TAU) also
+accept *offer constraints* from ``negmas.offer_constraints``:
+
+- ``NoRepeatedSelfOffers``: never offer an outcome you offered before
+- ``NoRepeatedOldSelfOffers``: you may repeat your last offer, not earlier ones
+- ``NoRepeatedRejectedSelfOffers``: never re-offer an outcome of yours that was rejected
+- ``NoRepeatedOldRejectedSelfOffers``: the same, except for your last offer
+- ``NoOfferingJustRejectedOutcome``: never counter-offer the outcome you are rejecting
+- ``RepeatLastOfferOnly`` / ``RepeatFinalOfferOnly``: TAU's filtering rules
+
+When an action violates a constraint, the negotiator is told through
+``on_action_refused`` and then:
+
+- if ``action_constraint_retries`` is above zero, it is asked again (up to that
+  many times);
+- otherwise ``on_action_constraint_violation`` decides: ``"raise"`` (default)
+  raises ``ActionConstraintViolation``, handled exactly like an exception raised
+  by the negotiator (so with ``ignore_negotiator_exceptions=True`` the
+  negotiation ends with an error), and ``"none"`` replaces the offer by ``None``.
+
+A constraint's own ``on_violation`` overrides the mechanism's setting.
+Constraints can be added and removed at any time with ``add_action_constraint``
+and ``remove_action_constraint``, and negotiators can check an offer first with
+``is_valid_offer``.
+
+.. code-block:: python
+
+    from negmas import AspirationNegotiator, SAOMechanism, make_issue
+    from negmas.gb.adapters import ConstrainedNegotiatorAdapter
+    from negmas.offer_constraints import NoRepeatedOldSelfOffers, NoRepeatedSelfOffers
+    from negmas.preferences import LinearAdditiveUtilityFunction as U
+
+    issues = [make_issue(10, "price"), make_issue(["a", "b", "c"], "type")]
+    m = SAOMechanism(
+        issues=issues,
+        n_steps=20,
+        action_constraints=[NoRepeatedSelfOffers()],
+        action_constraint_retries=1,
+        ignore_negotiator_exceptions=True,
+    )
+    for _ in range(2):
+        # the adapter replaces refused offers by the nearest allowed outcome
+        m.add(
+            ConstrainedNegotiatorAdapter(base=AspirationNegotiator()),
+            ufun=U.random(issues=issues, reserved_value=0.0),
+        )
+    m.add_action_constraint(NoRepeatedOldSelfOffers())
+    state = m.run()
+    assert not state.has_error
+
+``ConstrainedNegotiatorAdapter`` makes any SAO negotiator respect the constraints
+of its mechanism: a refused offer is replaced by the allowed outcome nearest to it
+in utility (default), in the outcome space (``utility_weight=0,
+outcome_weight=1``) or in any weighted mix of the two. ``TAUNegotiatorAdapter``
+uses the same selector (``NearestOutcomeSelector``) for TAU's rules.
 
 
 API Reference

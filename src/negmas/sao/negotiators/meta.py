@@ -236,6 +236,11 @@ class SAOMetaNegotiator(MetaNegotiator, SAONegotiator):
         for neg in self._negotiators:
             neg.on_negotiation_end(state)
 
+    def on_action_refused(self, state, action, violated, will_retry) -> None:
+        """Notify all sub-negotiators that the mechanism refused our action."""
+        for neg in self._negotiators:
+            neg.on_action_refused(state, action, violated, will_retry)
+
     def on_mechanism_error(self, state: MechanismState) -> None:
         """Notify all sub-negotiators of a mechanism error."""
         for neg in self._negotiators:

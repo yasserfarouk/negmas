@@ -43,6 +43,11 @@ from negmas.helpers.inout import DEFAULT_TABLE_STORAGE_FORMAT, TableStorageForma
 from negmas.helpers.misc import get_free_tcp_port
 from negmas.helpers.strings import humanize_time
 from negmas.negotiators import Negotiator
+from negmas.action_constraints import (
+    ActionConstraint,
+    ActionConstraintViolation,
+    ViolationAction,
+)
 from negmas.outcomes import Outcome
 from negmas.outcomes.common import check_one_and_only, ensure_os
 from negmas.outcomes.protocols import OutcomeSpace
@@ -1548,6 +1553,9 @@ class Mechanism(
         type_name: str | None = None,
         verbosity: int = 0,
         ignore_negotiator_exceptions=False,
+        action_constraints: Sequence[ActionConstraint] | None = None,
+        action_constraint_retries: int = 0,
+        on_action_constraint_violation: ViolationAction = "raise",
     ):
         """Initialize a negotiation mechanism.
 
@@ -1580,7 +1588,30 @@ class Mechanism(
             type_name: Custom type identifier (auto-generated).
             verbosity: Logging level (0=quiet).
             ignore_negotiator_exceptions: Continue on negotiator errors.
+            action_constraints: Constraints every action routed through
+                `_enforce_action_constraints` must satisfy (see
+                `negmas.action_constraints` and, for offers, `negmas.offer_constraints`).
+            action_constraint_retries: How many times a negotiator whose action violates
+                a constraint is asked again.
+            on_action_constraint_violation: What to do once no retries are left:
+                ``"raise"`` raises `ActionConstraintViolation` (handled as if the
+                negotiator raised it) and ``"none"`` replaces the action by the
+                protocol's null action. A constraint's own ``on_violation`` overrides it.
         """
+        if on_action_constraint_violation not in ("raise", "none"):
+            raise ValueError(
+                "on_action_constraint_violation must be 'raise' or 'none', "
+                f"not {on_action_constraint_violation!r}"
+            )
+        if action_constraint_retries < 0:
+            raise ValueError(
+                f"action_constraint_retries cannot be negative ({action_constraint_retries})"
+            )
+        self._action_constraints: list[ActionConstraint] = []
+        self._action_constraint_retries = action_constraint_retries
+        self._on_action_constraint_violation: ViolationAction = (
+            on_action_constraint_violation
+        )
         check_one_and_only(outcome_space, issues, outcomes)
         outcome_space = ensure_os(outcome_space, issues, outcomes)
         self.__verbosity = verbosity
@@ -1680,6 +1711,106 @@ class Mechanism(
         self.params: dict[str, Any] = dict(
             dynamic_entry=dynamic_entry, genius_port=genius_port, annotation=annotation
         )
+        self.params["action_constraints"] = []
+        self.params["action_constraint_retries"] = action_constraint_retries
+        self.params["on_action_constraint_violation"] = on_action_constraint_violation
+        for c in action_constraints or []:
+            self.add_action_constraint(c)
+
+    # Action constraints
+
+    @property
+    def action_constraints(self) -> tuple[ActionConstraint, ...]:
+        """The constraints every action of the negotiators must satisfy."""
+        return tuple(self._action_constraints)
+
+    def add_action_constraint(self, constraint: ActionConstraint) -> None:
+        """Adds an action constraint (allowed at any time, also while running).
+
+        Raises:
+            TypeError: If the constraint cannot be used with this mechanism (e.g. an
+                offer constraint on a mechanism without offers).
+        """
+        if not constraint.supports(self):
+            raise TypeError(
+                f"{constraint} cannot be used with {self.__class__.__name__}"
+            )
+        self._action_constraints.append(constraint)
+        self.params["action_constraints"] = list(self._action_constraints)
+
+    def remove_action_constraint(self, constraint: ActionConstraint) -> bool:
+        """Removes an action constraint (allowed at any time).
+
+        Returns:
+            True if it was removed, False if the mechanism did not have it.
+        """
+        try:
+            self._action_constraints.remove(constraint)
+        except ValueError:
+            return False
+        self.params["action_constraints"] = list(self._action_constraints)
+        return True
+
+    def violated_action_constraints(
+        self, action: Any, negotiator_id: str
+    ) -> list[ActionConstraint]:
+        """The action constraints that ``action`` by ``negotiator_id`` would violate."""
+        return [
+            _ for _ in self._action_constraints if not _(action, negotiator_id, self)
+        ]
+
+    def is_valid_action(self, action: Any, negotiator_id: str) -> bool:
+        """Whether ``action`` by ``negotiator_id`` satisfies all action constraints."""
+        return not self.violated_action_constraints(action, negotiator_id)
+
+    def _enforce_action_constraints(
+        self,
+        negotiator: TNegotiator,
+        action: Any,
+        state: Any,
+        *,
+        ask_again: Callable[[], Any] | None,
+        null_action: Callable[[Any], Any],
+    ) -> Any:
+        """Applies the action constraints to an action, asking again or refusing it.
+
+        Protocols call this wherever they handle exceptions raised by negotiators, so
+        a raised `ActionConstraintViolation` is handled the same way.
+
+        Args:
+            negotiator: The negotiator whose action is checked.
+            action: The action.
+            state: The state passed to the negotiator's ``on_action_refused``.
+            ask_again: Asks the negotiator for a new action. ``None`` disables retries
+                (e.g. for an action passed to `step`).
+            null_action: Maps a refused action to the protocol's null action.
+
+        Returns:
+            The first action satisfying all constraints, or the null action of the
+            last one if the policy is ``"none"``.
+
+        Raises:
+            ActionConstraintViolation: If the policy is ``"raise"``.
+        """
+        if not self._action_constraints:
+            return action
+        retries = self._action_constraint_retries if ask_again is not None else 0
+        while True:
+            violated = self.violated_action_constraints(action, negotiator.id)
+            if not violated:
+                return action
+            will_retry = retries > 0
+            negotiator.on_action_refused(state, action, violated, will_retry)
+            if will_retry:
+                retries -= 1
+                action = ask_again()  # type: ignore
+                continue
+            policies = [
+                _.on_violation or self._on_action_constraint_violation for _ in violated
+            ]
+            if "raise" in policies:
+                raise ActionConstraintViolation(negotiator.id, action, violated)
+            return null_action(action)
 
     def _get_shared_nmi(self) -> TNMI:
         """A picklable ``defaultdict`` factory returning the shared NMI.
@@ -3987,6 +4118,8 @@ class Mechanism(
             A dictionary containing mechanism configuration that can be safely
             serialized to YAML.
         """
+        from negmas.serialization import serialize
+
         return dict(
             mechanism_type=self.__class__.__name__,
             n_negotiators=len(self.negotiators),
@@ -4016,6 +4149,9 @@ class Mechanism(
             type_name=self.type_name,
             verbosity=self.verbosity,
             ignore_negotiator_exceptions=self.ignore_negotiator_exceptions,
+            action_constraints=[serialize(_) for _ in self._action_constraints],
+            action_constraint_retries=self._action_constraint_retries,
+            on_action_constraint_violation=self._on_action_constraint_violation,
         )
 
     def available_save_sources(self) -> list[str]:

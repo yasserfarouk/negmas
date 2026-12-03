@@ -8,6 +8,8 @@ Base Modules
     modules/outcomes
     modules/preferences
     modules/mechanisms
+    modules/action_constraints
+    modules/offer_constraints
     modules/common
     modules/negotiators
     modules/genius
