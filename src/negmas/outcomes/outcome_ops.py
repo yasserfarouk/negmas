@@ -194,7 +194,7 @@ def generalized_minkowski_distance(
             return max(
                 (w * abs(x - y))
                 if (isint(x) or isreal(x)) and (isint(y) or isreal(y))
-                else (w * int(x == y))
+                else (w * int(x != y))
                 for w, x, y in zip(weights, a, b)
             )
         d = float("-inf")
@@ -202,7 +202,7 @@ def generalized_minkowski_distance(
             if isinstance(issue, CardinalIssue):
                 c = w * abs(x - y)
             else:
-                c = w * int(x == y)
+                c = w * int(x != y)
             if c > d:
                 d = c
         return d
@@ -211,7 +211,7 @@ def generalized_minkowski_distance(
             sum(
                 (w * math.pow(abs(x - y), dist_power))
                 if (isint(x) or isreal(x)) and (isint(y) or isreal(y))
-                else (w * int(x == y))
+                else (w * int(x != y))
                 for w, x, y in zip(weights, a, b)
             ),
             1.0 / dist_power,
@@ -221,7 +221,7 @@ def generalized_minkowski_distance(
         if isinstance(issue, CardinalIssue):
             d += w * math.pow(abs(x - y), dist_power)
             continue
-        d += w * int(x == y)
+        d += w * int(x != y)
     return math.pow(d, 1.0 / dist_power)
 
 
