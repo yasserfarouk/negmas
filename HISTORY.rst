@@ -18,7 +18,7 @@ Unreleased
   ``action_constraints`` and ``is_valid_action``.
 * [sao, gb] Offer constraints (``negmas.offer_constraints``) for mechanisms with
   offers: ``NoRepeatedSelfOffers``, ``NoRepeatedOldSelfOffers``,
-  ``NoRepeatedRejectedSelfOffers``, ``NoRepeatedOldRejectedSelfOffers``,
+  ``NoRepeatedSelfRejectedOffers``, ``NoRepeatedOldSelfRejectedOffers``,
   ``NoOfferingJustRejectedOutcome``, ``RepeatLastOfferOnly`` and
   ``RepeatFinalOfferOnly``. Checks are O(1): SAO and GB keep an incremental
   per-negotiator ``OfferRecord``. ``is_valid_offer`` on mechanisms, NMIs and
@@ -69,6 +69,27 @@ Unreleased
   ``__invert__``).
 * [gb] ``TAUNegotiatorAdapter.on_negotiation_end`` called the base negotiator's
   ``on_negotiation_start``.
+* [gb] ``SerialTAUMechanism`` (and any GB mechanism with a global evaluator)
+  crashed on its first step: the evaluator was called without
+  ``active_thread``.
+* [gb] ``GBMechanism`` (and so ``SerialTAUMechanism``, ``ParallelGBMechanism``
+  and ``SerialGBMechanism``) created two threads per negotiator and listed every
+  responder twice, so each negotiator proposed twice per step. With TAU's
+  filtering rule the second (identical) proposal counted as a repetition and
+  froze the negotiator on its first offer.
+* [gb] ``check_offers``, ``enforce_issue_types`` and ``cast_offers`` were
+  stored but never applied; GB now checks (and casts) offers as SAO does.
+* [gb] The GB ``UtilBasedNegotiator`` family (e.g. GB ``AspirationNegotiator``)
+  crashed when responding: it read ``state.current_offer``, which GB states do
+  not have.
+* [mechanisms] ``repr()``/``str()`` of a mechanism recursed forever (it printed
+  the whole ``__dict__``, which refers back to the mechanism); it is now a
+  one-line summary, and NMIs no longer print their mechanism.
+* [sao, gb] A mechanism could not be recreated from its ``params``: the
+  ``extra_callbacks`` setting was stored as ``enable_callbacks``.
+* [tests] ``tests/core/test_tau.py`` was entirely commented out; it runs again.
+* [docs] The first two tutorials (running a simple negotiation, integrating
+  with Genius) had been deleted from the docs by accident; they are back.
 * [outcomes] ``generalized_minkowski_distance`` counted matching (instead of
   differing) categorical values as distance 1.
 * [outcomes] ``CartesianOutcomeSpace.is_valid`` (and ``in``, and so the SAO

@@ -2,7 +2,6 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 import math
-import pprint
 import random
 import time
 from negmas.helpers.rand import uuid4 as _new_uuid
@@ -4255,9 +4254,18 @@ class Mechanism(
         return self
 
     def __str__(self):
-        """str  ."""
-        d = self.__dict__.copy()
-        return pprint.pformat(d)
+        """A short description: type, name, id, step and negotiators.
+
+        Remarks:
+            - The full ``__dict__`` is not printed: it refers back to the mechanism
+              through the NMIs and negotiators, which made printing recurse forever.
+        """
+        return (
+            f"{type(self).__name__}(name={self.name!r}, id={self.id!r}, "
+            f"step={self.current_step}, n_steps={self.n_steps}, "
+            f"running={self.running}, "
+            f"negotiators={[_.id for _ in self.negotiators]})"
+        )
 
     __repr__ = __str__
 

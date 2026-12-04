@@ -90,7 +90,7 @@ class SAOMechanism(
         annotation: A key-value mapping to keep around. Accessible through the NMI but not used by the mechanism.
         end_on_no_response: End the negotiation if any negotiator returns NO_RESPONSE from `respond`/`counter` or returns
                             REJECT_OFFER then refuses to give an offer (by returning `None` from `proposee/`counter`).
-        enable_callbacks: Enable callbacks like on_round_start, etc. Note that on_negotiation_end is always received
+        extra_callbacks: Enable callbacks like on_round_start, etc. Note that on_negotiation_end is always received
                           by the negotiators no matter what is the setting for this parameter.
         check_offers: If true, offers are checked to see if they are valid for the negotiation
                       outcome-space and if not the offer is considered None which is the same as
@@ -244,7 +244,7 @@ class SAOMechanism(
         self._sync_calls = sync_calls
         self.params["one_offer_per_step"] = one_offer_per_step
         self.params["end_on_no_response"] = end_on_no_response
-        self.params["enable_callbacks"] = extra_callbacks
+        self.params["extra_callbacks"] = extra_callbacks
         self.params["sync_calls"] = sync_calls
         self.params["check_offers"] = check_offers
         self.params["offering_is_accepting"] = offering_is_accepting

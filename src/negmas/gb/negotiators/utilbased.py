@@ -6,7 +6,7 @@ from abc import abstractmethod
 from typing import Callable
 
 from negmas import PreferencesChange, warnings
-from negmas.gb.common import ExtendedResponseType, ResponseType
+from negmas.gb.common import ExtendedResponseType, ResponseType, get_offer
 from negmas.gb.components.inverter import UtilityInverter
 from negmas.gb.components.selectors import OfferSelector
 from negmas.gb.negotiators.base import GBNegotiator
@@ -125,7 +125,7 @@ class UtilBasedNegotiator(GBNegotiator):
         Returns:
             ResponseType: The result.
         """
-        offer = state.current_offer  # type: ignore
+        offer = get_offer(state, source)
         if self._selector:
             self._selector.before_responding(state, offer, source)
         if self.ufun is None:
