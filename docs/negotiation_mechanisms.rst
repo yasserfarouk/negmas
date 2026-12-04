@@ -209,8 +209,8 @@ accept *offer constraints* from ``negmas.offer_constraints``:
 
 - ``NoRepeatedSelfOffers``: never offer an outcome you offered before
 - ``NoRepeatedOldSelfOffers``: you may repeat your last offer, not earlier ones
-- ``NoRepeatedRejectedSelfOffers``: never re-offer an outcome of yours that was rejected
-- ``NoRepeatedOldRejectedSelfOffers``: the same, except for your last offer
+- ``NoRepeatedSelfRejectedOffers``: never re-offer an outcome of yours that was rejected
+- ``NoRepeatedOldSelfRejectedOffers``: the same, except for your last offer
 - ``NoOfferingJustRejectedOutcome``: never counter-offer the outcome you are rejecting
 - ``RepeatLastOfferOnly`` / ``RepeatFinalOfferOnly``: TAU's filtering rules
 

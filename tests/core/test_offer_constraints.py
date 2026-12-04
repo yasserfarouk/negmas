@@ -33,9 +33,9 @@ from negmas.gb.mechanisms.tauserial import SerialTAUMechanism
 from negmas.offer_constraints import (
     ALL_OFFER_CONSTRAINT_TYPES,
     NoOfferingJustRejectedOutcome,
-    NoRepeatedOldRejectedSelfOffers,
+    NoRepeatedOldSelfRejectedOffers,
     NoRepeatedOldSelfOffers,
-    NoRepeatedRejectedSelfOffers,
+    NoRepeatedSelfRejectedOffers,
     NoRepeatedSelfOffers,
     OfferConstraint,
     OfferRecord,
@@ -181,7 +181,7 @@ def test_no_repeated_old_self_offers_refuses_going_back():
 
 
 def test_rejected_offer_constraints_in_sao():
-    m = _mechanism([NoRepeatedRejectedSelfOffers()])
+    m = _mechanism([NoRepeatedSelfRejectedOffers()])
     a, b = _add_pair(m, [(1,), (2,), (1,)], [(5,), (6,), (7,)])
     with pytest.raises(ActionConstraintViolation):
         m.run()
@@ -220,16 +220,16 @@ def _record(offers, rejected=(), just_rejected=None) -> OfferRecord:
         (NoRepeatedOldSelfOffers(), _record([(1,), (2,)]), (2,), True),
         (NoRepeatedOldSelfOffers(), _record([(1,), (2,)]), (1,), False),
         # offered but never rejected: allowed
-        (NoRepeatedRejectedSelfOffers(), _record([(1,), (2,)], [(2,)]), (1,), True),
-        (NoRepeatedRejectedSelfOffers(), _record([(1,), (2,)], [(2,)]), (2,), False),
+        (NoRepeatedSelfRejectedOffers(), _record([(1,), (2,)], [(2,)]), (1,), True),
+        (NoRepeatedSelfRejectedOffers(), _record([(1,), (2,)], [(2,)]), (2,), False),
         (
-            NoRepeatedOldRejectedSelfOffers(),
+            NoRepeatedOldSelfRejectedOffers(),
             _record([(1,), (2,)], [(1,), (2,)]),
             (2,),
             True,
         ),
         (
-            NoRepeatedOldRejectedSelfOffers(),
+            NoRepeatedOldSelfRejectedOffers(),
             _record([(1,), (2,)], [(1,), (2,)]),
             (1,),
             False,
@@ -501,7 +501,7 @@ def test_constrained_adapter_respects_every_offer_constraint(
     # a stubborn negotiator repeats its offer: these constraints forbid that
     if base_type is Stubborn and constraint_type in (
         NoRepeatedSelfOffers,
-        NoRepeatedRejectedSelfOffers,
+        NoRepeatedSelfRejectedOffers,
         RepeatLastOfferOnly,
         RepeatFinalOfferOnly,
     ):

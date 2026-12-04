@@ -50,8 +50,8 @@ _EXPORT_TO_MODULE = {
     "OfferRecord": "offer_constraints",
     "NoRepeatedSelfOffers": "offer_constraints",
     "NoRepeatedOldSelfOffers": "offer_constraints",
-    "NoRepeatedRejectedSelfOffers": "offer_constraints",
-    "NoRepeatedOldRejectedSelfOffers": "offer_constraints",
+    "NoRepeatedSelfRejectedOffers": "offer_constraints",
+    "NoRepeatedOldSelfRejectedOffers": "offer_constraints",
     "NoOfferingJustRejectedOutcome": "offer_constraints",
     # config (4 exports)
     "CONFIG_KEY_GENIUS_BRIDGE_JAR": "config",
@@ -644,8 +644,8 @@ __all__ = [
     "OfferRecord",
     "NoRepeatedSelfOffers",
     "NoRepeatedOldSelfOffers",
-    "NoRepeatedRejectedSelfOffers",
-    "NoRepeatedOldRejectedSelfOffers",
+    "NoRepeatedSelfRejectedOffers",
+    "NoRepeatedOldSelfRejectedOffers",
     "NoOfferingJustRejectedOutcome",
     # config
     "CONFIG_KEY_GENIUS_BRIDGE_JAR",
