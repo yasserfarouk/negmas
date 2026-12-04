@@ -39,8 +39,8 @@ __all__ = [
     "OfferConstraint",
     "NoRepeatedSelfOffers",
     "NoRepeatedOldSelfOffers",
-    "NoRepeatedRejectedSelfOffers",
-    "NoRepeatedOldRejectedSelfOffers",
+    "NoRepeatedSelfRejectedOffers",
+    "NoRepeatedOldSelfRejectedOffers",
     "NoOfferingJustRejectedOutcome",
     "RepeatLastOfferOnly",
     "RepeatFinalOfferOnly",
@@ -196,7 +196,7 @@ class NoRepeatedOldSelfOffers(OfferConstraint):
 
 
 @define
-class NoRepeatedRejectedSelfOffers(OfferConstraint):
+class NoRepeatedSelfRejectedOffers(OfferConstraint):
     """A negotiator may never offer an outcome of its own that a partner rejected."""
 
     def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
@@ -205,8 +205,8 @@ class NoRepeatedRejectedSelfOffers(OfferConstraint):
 
 
 @define
-class NoRepeatedOldRejectedSelfOffers(OfferConstraint):
-    """Like `NoRepeatedRejectedSelfOffers` but the most recent offer may be repeated."""
+class NoRepeatedOldSelfRejectedOffers(OfferConstraint):
+    """Like `NoRepeatedSelfRejectedOffers` but the most recent offer may be repeated."""
 
     def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
         """Returns True if ``offer`` was never rejected or is the last offer."""
@@ -265,8 +265,8 @@ class RepeatFinalOfferOnly(RepeatLastOfferOnly):
 ALL_OFFER_CONSTRAINT_TYPES: tuple[type[OfferConstraint], ...] = (
     NoRepeatedSelfOffers,
     NoRepeatedOldSelfOffers,
-    NoRepeatedRejectedSelfOffers,
-    NoRepeatedOldRejectedSelfOffers,
+    NoRepeatedSelfRejectedOffers,
+    NoRepeatedOldSelfRejectedOffers,
     NoOfferingJustRejectedOutcome,
     RepeatLastOfferOnly,
     RepeatFinalOfferOnly,
