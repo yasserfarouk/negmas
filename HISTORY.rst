@@ -18,10 +18,14 @@ Unreleased
   ``action_constraints`` and ``is_valid_action``.
 * [sao, gb] Offer constraints (``negmas.offer_constraints``) for mechanisms with
   offers: ``NoRepeatedSelfOffers``, ``NoRepeatedOldSelfOffers``,
-  ``NoRepeatedSelfRejectedOffers``, ``NoRepeatedOldSelfRejectedOffers``,
+  ``NoRepeatedSelfRejectedOffers``, ``NoRepeatedOldSelfRejectedOffers``, the
+  same four for the other negotiators' offers (``NoRepeated[Old]Other[Rejected]Offers``)
+  and for everyone's (``NoRepeated[Old]All[Rejected]Offers``),
   ``NoOfferingJustRejectedOutcome``, ``RepeatLastOfferOnly`` and
-  ``RepeatFinalOfferOnly``. Checks are O(1): SAO and GB keep an incremental
-  per-negotiator ``OfferRecord``. ``is_valid_offer`` on mechanisms, NMIs and
+  ``RepeatFinalOfferOnly``. The repetition rules share
+  ``NoRepeatedOffersConstraint`` and ``offered_before(offer, negotiator_id, by=,
+  old=, rejected=)`` on the mechanism. Checks never scan the history: SAO and GB
+  keep an incremental per-negotiator ``OfferRecord`` and a per-outcome index. ``is_valid_offer`` on mechanisms, NMIs and
   negotiators.
 * [gb] ``ConstrainedNegotiatorAdapter`` makes any SAO negotiator respect its
   mechanism's offer constraints by replacing refused offers with the nearest

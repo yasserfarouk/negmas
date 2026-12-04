@@ -495,6 +495,14 @@ class SAOMechanism(
         """In SAO a new offer rejects (and counters) the current offer."""
         return self._current_state.current_offer
 
+    def offer_being_rejected(self, negotiator_id: str) -> tuple[str, Outcome] | None:
+        """The partner's current offer, which a counter-offer by ``negotiator_id`` rejects."""
+        state = self._current_state
+        proposer = state.current_proposer
+        if state.current_offer is None or not proposer or proposer == negotiator_id:
+            return None
+        return proposer, state.current_offer
+
     def action_for_offer(self, offer: Outcome | None) -> SAOResponse:
         """The SAO response that makes ``offer``: rejecting and counter-offering it."""
         return SAOResponse(ResponseType.REJECT_OFFER, offer)
