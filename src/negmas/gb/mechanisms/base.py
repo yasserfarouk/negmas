@@ -6,7 +6,7 @@ from random import shuffle
 from time import perf_counter, perf_counter_ns
 from typing import TYPE_CHECKING, Any, Callable
 
-from attrs import define
+from attrs import define, evolve
 
 from negmas.common import TraceElement
 from negmas.events import Event
@@ -16,6 +16,7 @@ from negmas.helpers.types import get_full_type_name, instantiate
 from negmas.mechanisms import Mechanism, MechanismStepResult
 from negmas.outcomes import Outcome
 from negmas.outcomes.common import ExtendedOutcome, extract_data, extract_outcome
+from negmas.outcomes.outcome_ops import cast_value_types, outcome_types_are_ok
 from negmas.preferences import BaseUtilityFunction, Preferences
 
 from ..common import GBAction, GBResponse, GBState, ResponseType, ThreadState, GBNMI
@@ -74,9 +75,10 @@ class GBThread:
             mechanism._current_caller = self.negotiator
             strt = perf_counter()
             try:
-                return self.negotiator.propose(mechanism_state, dest=dest)
+                offer = self.negotiator.propose(mechanism_state, dest=dest)
             finally:
                 mechanism._negotiator_times[self.negotiator.id] += perf_counter() - strt
+            return mechanism._checked_offer(offer)
 
         if action is None:
             offer = _propose()
@@ -84,6 +86,7 @@ class GBThread:
             offer = action.get(source, None)
             if not offer:
                 offer = None
+            offer = mechanism._checked_offer(offer)
         offer = mechanism._enforce_action_constraints(
             self.negotiator,
             offer,
@@ -167,6 +170,32 @@ class BaseGBMechanism(
         """In GB, an action is the offer itself."""
         return offer
 
+    def _checked_offer(
+        self, offer: Outcome | ExtendedOutcome | None
+    ) -> Outcome | ExtendedOutcome | None:
+        """Applies ``check_offers``, ``enforce_issue_types`` and ``cast_offers``.
+
+        As in SAO: with ``check_offers``, an offer outside the outcome space becomes
+        ``None``; if ``enforce_issue_types`` is also set, an offer whose values have
+        the wrong types is cast (with ``cast_offers``) or else becomes ``None``.
+        """
+        outcome = extract_outcome(offer)
+        if not self._check_offers or outcome is None:
+            return offer
+        if not self.outcome_space.is_valid(outcome):
+            return None
+        issues = getattr(self.outcome_space, "issues", None)
+        if not self._enforce_issue_types or issues is None:
+            return offer
+        if outcome_types_are_ok(outcome, issues):
+            return offer
+        if not self._cast_offers:
+            return None
+        outcome = cast_value_types(outcome, issues)
+        if isinstance(offer, ExtendedOutcome):
+            return evolve(offer, outcome=outcome)
+        return outcome
+
     def __init__(
         self,
         *args,
@@ -226,7 +255,7 @@ class BaseGBMechanism(
         self.params["ignore_negotiator_exceptions"] = ignore_negotiator_exceptions
         self.params["cast_offers"] = cast_offers
         self.params["end_on_no_response"] = end_on_no_response
-        self.params["enable_callbacks"] = extra_callbacks
+        self.params["extra_callbacks"] = extra_callbacks
         self.params["parallel"] = parallel
         self.params["sync_calls"] = sync_calls
 
@@ -536,7 +565,7 @@ class BaseGBMechanism(
                     ]
                 ),
                 indx=len(self._threads),
-                evaluator=None,
+                evaluator=self._make_local_evaluator(),
                 state=ThreadState(
                     new_offer=None,
                     new_responses={_.id: ResponseType.REJECT_OFFER for _ in responders},
@@ -547,6 +576,10 @@ class BaseGBMechanism(
             self._current_state.threads[negotiator.id] = thread.state
 
         return added
+
+    def _make_local_evaluator(self) -> LocalEvaluationStrategy | None:
+        """The evaluator of a new negotiator's thread (none by default)."""
+        return None
 
 
 class GBMechanism(BaseGBMechanism):
@@ -671,7 +704,7 @@ class GBMechanism(BaseGBMechanism):
         self.params["ignore_negotiator_exceptions"] = ignore_negotiator_exceptions
         self.params["cast_offers"] = cast_offers
         self.params["end_on_no_response"] = end_on_no_response
-        self.params["enable_callbacks"] = extra_callbacks
+        self.params["extra_callbacks"] = extra_callbacks
         self.params["parallel"] = parallel
         self.params["sync_calls"] = sync_calls
         self.params["evaluator_type"] = get_full_type_name(evaluator_type)  #
@@ -688,55 +721,11 @@ class GBMechanism(BaseGBMechanism):
         self.params["allow_negotiators_to_leave"] = allow_negotiators_to_leave
         self.allow_negotiators_to_leave = allow_negotiators_to_leave
 
-    def add(
-        self,
-        negotiator: GBNegotiator,
-        *,
-        preferences: Preferences | None = None,
-        role: str | None = None,
-        ufun: BaseUtilityFunction | None = None,
-    ) -> bool | None:
-        """Add a negotiator to the mechanism with its evaluator and constraint.
-
-        Args:
-            negotiator: The negotiator instance to add to this mechanism.
-            preferences: Optional preferences to assign to the negotiator.
-            role: Optional role identifier for the negotiator.
-            ufun: Optional utility function to assign to the negotiator.
-
-        Returns:
-            True if successfully added, False if rejected, None if already present.
-        """
-        added = super().add(negotiator, preferences=preferences, role=role, ufun=ufun)
-        if added:
-            for thread in self._threads:
-                thread.responders.append(negotiator)
-            evaluator = None
-            if self._local_evaluator_type:
-                evaluator = instantiate(
-                    self._local_evaluator_type, **self._local_evaluator_params
-                )
-
-            thread = GBThread(
-                self,
-                negotiator,
-                responders=(
-                    responders := [
-                        _ for _ in self.negotiators if id(_) != id(negotiator)
-                    ]
-                ),
-                indx=len(self._threads),
-                evaluator=evaluator,
-                state=ThreadState(
-                    new_offer=None,
-                    new_responses={_.id: ResponseType.REJECT_OFFER for _ in responders},
-                    accepted_offers=[],
-                ),
-            )
-            self._threads.append(thread)
-            self._current_state.threads[negotiator.id] = thread.state
-
-        return added
+    def _make_local_evaluator(self) -> LocalEvaluationStrategy | None:
+        """A new instance of the local evaluator for a new negotiator's thread."""
+        if not self._local_evaluator_type:
+            return None
+        return instantiate(self._local_evaluator_type, **self._local_evaluator_params)
 
     @property
     def participating_negotiators(self) -> list[GBNegotiator]:
@@ -878,7 +867,7 @@ class GBMechanism(BaseGBMechanism):
             )
         if self._global_evaluator:
             responses.append(
-                self._global_evaluator(self.negotiator_ids, state, self._history)
+                self._global_evaluator(self.negotiator_ids, state, self._history, None)
             )
         if self.verbosity > 2:
             print(
