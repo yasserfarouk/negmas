@@ -23,7 +23,7 @@ Example:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from attrs import define, field
 
@@ -37,15 +37,29 @@ __all__ = [
     "OfferRecord",
     "OfferingMechanismMixin",
     "OfferConstraint",
+    "OfferGroup",
+    "NoRepeatedOffersConstraint",
     "NoRepeatedSelfOffers",
     "NoRepeatedOldSelfOffers",
     "NoRepeatedSelfRejectedOffers",
     "NoRepeatedOldSelfRejectedOffers",
+    "NoRepeatedOtherOffers",
+    "NoRepeatedOldOtherOffers",
+    "NoRepeatedOtherRejectedOffers",
+    "NoRepeatedOldOtherRejectedOffers",
+    "NoRepeatedAllOffers",
+    "NoRepeatedOldAllOffers",
+    "NoRepeatedAllRejectedOffers",
+    "NoRepeatedOldAllRejectedOffers",
     "NoOfferingJustRejectedOutcome",
     "RepeatLastOfferOnly",
     "RepeatFinalOfferOnly",
     "ALL_OFFER_CONSTRAINT_TYPES",
 ]
+
+OfferGroup = Literal["self", "others", "all"]
+"""Whose offers a repetition check looks at: the negotiator's own, its partners', or
+everyone's."""
 
 
 @define
@@ -98,6 +112,62 @@ class OfferingMechanismMixin(ABC):
             self._offer_records_: dict[str, OfferRecord] = dict()
             return self._offer_records_
 
+    @property
+    def _offered_by(self) -> dict[Outcome, set[str]]:
+        try:
+            return self._offered_by_  # type: ignore
+        except AttributeError:
+            self._offered_by_: dict[Outcome, set[str]] = dict()
+            return self._offered_by_
+
+    @property
+    def _rejected_proposers(self) -> dict[Outcome, set[str]]:
+        try:
+            return self._rejected_proposers_  # type: ignore
+        except AttributeError:
+            self._rejected_proposers_: dict[Outcome, set[str]] = dict()
+            return self._rejected_proposers_
+
+    def offered_before(
+        self,
+        offer: Outcome,
+        negotiator_id: str,
+        *,
+        by: OfferGroup = "self",
+        old: bool = False,
+        rejected: bool = False,
+    ) -> bool:
+        """Whether ``offer`` was offered before by the given group of negotiators.
+
+        Args:
+            offer: The outcome to look up.
+            negotiator_id: The negotiator asking (defines "self" and "others").
+            by: Whose offers count: ``"self"`` (``negotiator_id``'s own),
+                ``"others"`` (everyone else's) or ``"all"``.
+            old: Ignore an offer that is still the latest offer of the negotiator who
+                made it (it is not "old" yet).
+            rejected: Count only offers that some other negotiator rejected.
+
+        Remarks:
+            - Cost is proportional to the number of negotiators that offered
+              ``offer`` (independent of the length of the negotiation).
+        """
+        if rejected and by != "self" and not old:
+            # an offer rejected by making this very offer counts as rejected already
+            pending = self.offer_being_rejected(negotiator_id)
+            if pending is not None and pending[1] == offer:
+                return True
+        index = self._rejected_proposers if rejected else self._offered_by
+        for proposer in index.get(offer, ()):
+            if by == "self" and proposer != negotiator_id:
+                continue
+            if by == "others" and proposer == negotiator_id:
+                continue
+            if old and self.offer_record(proposer).last == offer:
+                continue
+            return True
+        return False
+
     def offer_record(self, negotiator_id: str) -> OfferRecord:
         """The incremental record of the offers made by the given negotiator."""
         records = self._offer_records
@@ -124,6 +194,15 @@ class OfferingMechanismMixin(ABC):
         """
         return self.offer_record(negotiator_id).just_rejected
 
+    def offer_being_rejected(self, negotiator_id: str) -> tuple[str, Outcome] | None:
+        """The ``(proposer, offer)`` that a new offer by ``negotiator_id`` rejects.
+
+        The mechanism records that rejection only after the negotiator acts, so
+        `offered_before` counts it explicitly. None by default; protocols in which an
+        offer implicitly rejects a partner's offer (e.g. SAO) override it.
+        """
+        return None
+
     def is_valid_offer(self, offer: Outcome | None, negotiator_id: str) -> bool:
         """Whether offering ``offer`` satisfies all the mechanism's constraints."""
         return self.is_valid_action(self.action_for_offer(offer), negotiator_id)  # type: ignore
@@ -132,6 +211,7 @@ class OfferingMechanismMixin(ABC):
         if offer is None:
             return
         self.offer_record(negotiator_id).add_offer(offer)
+        self._offered_by.setdefault(offer, set()).add(negotiator_id)
 
     def _record_rejection(
         self, proposer_id: str | None, offer: Outcome | None, rejector_id: str
@@ -141,6 +221,7 @@ class OfferingMechanismMixin(ABC):
         self.offer_record(rejector_id).just_rejected = offer
         if proposer_id is not None and proposer_id != rejector_id:
             self.offer_record(proposer_id).add_rejected(offer)
+            self._rejected_proposers.setdefault(offer, set()).add(proposer_id)
 
 
 @define
@@ -174,44 +255,129 @@ class OfferConstraint(ActionConstraint, ABC):
 
 
 @define
-class NoRepeatedSelfOffers(OfferConstraint):
-    """A negotiator may never offer an outcome it offered before."""
+class NoRepeatedOffersConstraint(OfferConstraint):
+    """Base of the constraints forbidding to repeat an earlier offer.
+
+    Subclasses set three class variables:
+
+    - ``by``: whose earlier offers count (``"self"``, ``"others"`` or ``"all"``).
+    - ``old``: if True, an offer that is still the latest offer of the negotiator who
+      made it may be repeated; only offers it moved away from are forbidden.
+    - ``rejected``: if True, only offers that another negotiator rejected count.
+    """
+
+    by: ClassVar[OfferGroup] = "self"
+    old: ClassVar[bool] = False
+    rejected: ClassVar[bool] = False
 
     def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
-        """Returns True if the negotiator never offered ``offer`` before."""
-        return offer not in mechanism.offer_record(negotiator_id).offered  # type: ignore
+        """Returns True if ``offer`` repeats no forbidden earlier offer."""
+        return not mechanism.offered_before(  # type: ignore
+            offer, negotiator_id, by=self.by, old=self.old, rejected=self.rejected
+        )
 
 
 @define
-class NoRepeatedOldSelfOffers(OfferConstraint):
+class NoRepeatedSelfOffers(NoRepeatedOffersConstraint):
+    """A negotiator may never offer an outcome it offered before."""
+
+
+@define
+class NoRepeatedOldSelfOffers(NoRepeatedOffersConstraint):
     """A negotiator may repeat its most recent offer but no earlier one.
 
     It can hold its position but never go back to a position it left.
     """
 
-    def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
-        """Returns True if ``offer`` is new or equals the negotiator's last offer."""
-        record = mechanism.offer_record(negotiator_id)  # type: ignore
-        return offer == record.last or offer not in record.offered
+    old: ClassVar[bool] = True
 
 
 @define
-class NoRepeatedSelfRejectedOffers(OfferConstraint):
+class NoRepeatedSelfRejectedOffers(NoRepeatedOffersConstraint):
     """A negotiator may never offer an outcome of its own that a partner rejected."""
 
-    def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
-        """Returns True if no partner rejected ``offer`` from this negotiator."""
-        return offer not in mechanism.offer_record(negotiator_id).rejected  # type: ignore
+    rejected: ClassVar[bool] = True
 
 
 @define
-class NoRepeatedOldSelfRejectedOffers(OfferConstraint):
+class NoRepeatedOldSelfRejectedOffers(NoRepeatedOffersConstraint):
     """Like `NoRepeatedSelfRejectedOffers` but the most recent offer may be repeated."""
 
-    def check(self, offer: Outcome, negotiator_id: str, mechanism: Mechanism) -> bool:
-        """Returns True if ``offer`` was never rejected or is the last offer."""
-        record = mechanism.offer_record(negotiator_id)  # type: ignore
-        return offer == record.last or offer not in record.rejected
+    old: ClassVar[bool] = True
+    rejected: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedOtherOffers(NoRepeatedOffersConstraint):
+    """A negotiator may never offer an outcome another negotiator offered before."""
+
+    by: ClassVar[OfferGroup] = "others"
+
+
+@define
+class NoRepeatedOldOtherOffers(NoRepeatedOffersConstraint):
+    """A negotiator may not offer an outcome another negotiator offered and left.
+
+    A partner's current (latest) offer may be offered back.
+    """
+
+    by: ClassVar[OfferGroup] = "others"
+    old: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedOtherRejectedOffers(NoRepeatedOffersConstraint):
+    """A negotiator may never offer another negotiator's outcome that was rejected.
+
+    In a bilateral negotiation: it may not offer what it rejected from its partner.
+    """
+
+    by: ClassVar[OfferGroup] = "others"
+    rejected: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedOldOtherRejectedOffers(NoRepeatedOffersConstraint):
+    """Like `NoRepeatedOtherRejectedOffers` but a partner's latest offer is allowed."""
+
+    by: ClassVar[OfferGroup] = "others"
+    old: ClassVar[bool] = True
+    rejected: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedAllOffers(NoRepeatedOffersConstraint):
+    """No outcome may be offered twice in the negotiation, by anyone."""
+
+    by: ClassVar[OfferGroup] = "all"
+
+
+@define
+class NoRepeatedOldAllOffers(NoRepeatedOffersConstraint):
+    """No one may offer an outcome that someone offered and then left.
+
+    Outcomes that are still someone's latest offer may be offered (again).
+    """
+
+    by: ClassVar[OfferGroup] = "all"
+    old: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedAllRejectedOffers(NoRepeatedOffersConstraint):
+    """No one may offer an outcome that was offered by anyone and rejected."""
+
+    by: ClassVar[OfferGroup] = "all"
+    rejected: ClassVar[bool] = True
+
+
+@define
+class NoRepeatedOldAllRejectedOffers(NoRepeatedOffersConstraint):
+    """Like `NoRepeatedAllRejectedOffers` but anyone's latest offer is allowed."""
+
+    by: ClassVar[OfferGroup] = "all"
+    old: ClassVar[bool] = True
+    rejected: ClassVar[bool] = True
 
 
 @define
@@ -267,6 +433,14 @@ ALL_OFFER_CONSTRAINT_TYPES: tuple[type[OfferConstraint], ...] = (
     NoRepeatedOldSelfOffers,
     NoRepeatedSelfRejectedOffers,
     NoRepeatedOldSelfRejectedOffers,
+    NoRepeatedOtherOffers,
+    NoRepeatedOldOtherOffers,
+    NoRepeatedOtherRejectedOffers,
+    NoRepeatedOldOtherRejectedOffers,
+    NoRepeatedAllOffers,
+    NoRepeatedOldAllOffers,
+    NoRepeatedAllRejectedOffers,
+    NoRepeatedOldAllRejectedOffers,
     NoOfferingJustRejectedOutcome,
     RepeatLastOfferOnly,
     RepeatFinalOfferOnly,

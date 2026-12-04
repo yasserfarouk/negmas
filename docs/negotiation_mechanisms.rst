@@ -211,8 +211,19 @@ accept *offer constraints* from ``negmas.offer_constraints``:
 - ``NoRepeatedOldSelfOffers``: you may repeat your last offer, not earlier ones
 - ``NoRepeatedSelfRejectedOffers``: never re-offer an outcome of yours that was rejected
 - ``NoRepeatedOldSelfRejectedOffers``: the same, except for your last offer
+- ``NoRepeatedOtherOffers``, ``NoRepeatedOldOtherOffers``,
+  ``NoRepeatedOtherRejectedOffers``, ``NoRepeatedOldOtherRejectedOffers``: the same
+  four rules applied to the offers of the *other* negotiators (e.g. never offer what
+  you rejected from a partner)
+- ``NoRepeatedAllOffers``, ``NoRepeatedOldAllOffers``,
+  ``NoRepeatedAllRejectedOffers``, ``NoRepeatedOldAllRejectedOffers``: the same
+  four rules applied to *everyone's* offers (e.g. no outcome is ever offered twice)
 - ``NoOfferingJustRejectedOutcome``: never counter-offer the outcome you are rejecting
 - ``RepeatLastOfferOnly`` / ``RepeatFinalOfferOnly``: TAU's filtering rules
+
+"Old" means an offer that is no longer the latest offer of the negotiator who made
+it, so a negotiator can always hold its current position (and offer back a partner's
+current offer).
 
 When an action violates a constraint, the negotiator is told through
 ``on_action_refused`` and then:

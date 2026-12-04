@@ -37,8 +37,16 @@ from negmas.offer_constraints import (
     NoRepeatedOldSelfOffers,
     NoRepeatedSelfRejectedOffers,
     NoRepeatedSelfOffers,
+    NoRepeatedAllOffers,
+    NoRepeatedAllRejectedOffers,
+    NoRepeatedOldAllOffers,
+    NoRepeatedOldAllRejectedOffers,
+    NoRepeatedOldOtherOffers,
+    NoRepeatedOldOtherRejectedOffers,
+    NoRepeatedOtherOffers,
+    NoRepeatedOtherRejectedOffers,
     OfferConstraint,
-    OfferRecord,
+    OfferingMechanismMixin,
     RepeatFinalOfferOnly,
     RepeatLastOfferOnly,
 )
@@ -188,28 +196,29 @@ def test_rejected_offer_constraints_in_sao():
     assert (1,) in m.offer_record(a.id).rejected
 
 
-class _FakeMechanism:
-    def __init__(self, record: OfferRecord):
-        self.record = record
+class _FakeMechanism(OfferingMechanismMixin):
+    """Replays offers and rejections into the real incremental index."""
 
-    def offer_record(self, negotiator_id):
-        return self.record
+    def __init__(self, offers=(), rejected=(), just_rejected=None, others=()):
+        for o in offers:
+            self._record_offer("x", o)
+        for o in rejected:
+            self._record_rejection("x", o, "y")
+        for nid, o, was_rejected in others:
+            self._record_offer(nid, o)
+            if was_rejected:
+                self._record_rejection(nid, o, "x")
+        self.offer_record("x").just_rejected = just_rejected
 
     def offer_of(self, action):
         return action
 
-    def offer_being_answered(self, negotiator_id):
-        return self.record.just_rejected
+    def action_for_offer(self, offer):
+        return offer
 
 
-def _record(offers, rejected=(), just_rejected=None) -> OfferRecord:
-    r = OfferRecord()
-    for o in offers:
-        r.add_offer(o)
-    for o in rejected:
-        r.add_rejected(o)
-    r.just_rejected = just_rejected
-    return r
+def _record(offers, rejected=(), just_rejected=None, others=()) -> _FakeMechanism:
+    return _FakeMechanism(offers, rejected, just_rejected, others)
 
 
 @pytest.mark.parametrize(
@@ -242,16 +251,220 @@ def _record(offers, rejected=(), just_rejected=None) -> OfferRecord:
         (RepeatFinalOfferOnly(n=0), _record([(1,), (2,), (2,)]), (3,), False),
         (RepeatFinalOfferOnly(n=0), _record([(1,), (2,), (2,)]), (2,), True),
         (RepeatFinalOfferOnly(n=0), _record([(1,), (2,)]), (3,), True),
+        # x offered (1,) then (2,) ((1,) rejected); others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)]
+        (
+            NoRepeatedOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (1,),
+            True,
+        ),
+        (
+            NoRepeatedOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (5,),
+            False,
+        ),
+        (
+            NoRepeatedOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (7,),
+            False,
+        ),
+        (
+            NoRepeatedOldOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (5,),
+            False,
+        ),
+        (
+            NoRepeatedOldOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (6,),
+            True,
+        ),
+        (
+            NoRepeatedOldOtherOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (7,),
+            True,
+        ),
+        (
+            NoRepeatedOtherRejectedOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (6,),
+            False,
+        ),
+        (
+            NoRepeatedOtherRejectedOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (7,),
+            True,
+        ),
+        (
+            NoRepeatedOldOtherRejectedOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (5,),
+            False,
+        ),
+        (
+            NoRepeatedOldOtherRejectedOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (6,),
+            True,
+        ),
+        (
+            NoRepeatedAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (1,),
+            False,
+        ),
+        (
+            NoRepeatedAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (7,),
+            False,
+        ),
+        (
+            NoRepeatedAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (3,),
+            True,
+        ),
+        (
+            NoRepeatedOldAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (1,),
+            False,
+        ),
+        (
+            NoRepeatedOldAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (2,),
+            True,
+        ),
+        (
+            NoRepeatedOldAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (5,),
+            False,
+        ),
+        (
+            NoRepeatedOldAllOffers(),
+            _record(
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (6,),
+            True,
+        ),
+        (
+            NoRepeatedAllRejectedOffers(),
+            _record([(1,), (2,)], [(1,)], others=[("y", (5,), True)]),
+            (1,),
+            False,
+        ),
+        (
+            NoRepeatedAllRejectedOffers(),
+            _record([(1,), (2,)], [(1,)], others=[("y", (5,), True)]),
+            (5,),
+            False,
+        ),
+        (
+            NoRepeatedAllRejectedOffers(),
+            _record([(1,), (2,)], [(1,)], others=[("y", (5,), True)]),
+            (2,),
+            True,
+        ),
+        (
+            NoRepeatedOldAllRejectedOffers(),
+            _record([(1,), (2,)], [(1,), (2,)], others=[("y", (5,), True)]),
+            (2,),
+            True,
+        ),
+        (
+            NoRepeatedOldAllRejectedOffers(),
+            _record([(1,), (2,)], [(1,), (2,)], others=[("y", (5,), True)]),
+            (5,),
+            True,
+        ),
+        (
+            NoRepeatedOldAllRejectedOffers(),
+            _record(
+                [(1,), (2,)],
+                [(1,), (2,)],
+                others=[("y", (5,), True), ("y", (6,), False)],
+            ),
+            (5,),
+            False,
+        ),
+        # the "self" constraints ignore other negotiators' offers
+        (
+            NoRepeatedSelfOffers(),
+            _record(
+                [(1,)],
+                others=[("y", (5,), True), ("y", (6,), True), ("z", (7,), False)],
+            ),
+            (5,),
+            True,
+        ),
     ],
 )
 def test_offer_constraint_semantics(constraint, record, offer, expected):
-    assert constraint(offer, "x", _FakeMechanism(record)) is expected
+    assert constraint(offer, "x", record) is expected
     # actions carrying no offer always pass
-    assert constraint(None, "x", _FakeMechanism(record)) is True
+    assert constraint(None, "x", record) is True
 
 
 def test_combinators():
-    m = _FakeMechanism(_record([(1,), (2,)]))
+    m = _record([(1,), (2,)])
     unique, old = NoRepeatedSelfOffers(), NoRepeatedOldSelfOffers()
     assert isinstance(unique & old, AllActionConstraints)
     assert isinstance(unique | old, AnyActionConstraint)
@@ -269,6 +482,7 @@ def test_every_offer_constraint_is_listed():
         if issubclass(obj, OfferConstraint)
         and not inspect.isabstract(obj)
         and obj.__module__ == oc.__name__
+        and obj is not oc.NoRepeatedOffersConstraint
     }
     assert defined == set(ALL_OFFER_CONSTRAINT_TYPES)
 
@@ -615,3 +829,75 @@ def test_tau_utility_adapter_supports_outcome_distance():
 def test_action_constraint_is_abstract():
     with pytest.raises(TypeError):
         ActionConstraint()  # type: ignore
+
+
+# ---------------------------------------------------------------------------
+# constraints on other negotiators' offers and on everyone's
+# ---------------------------------------------------------------------------
+
+
+def test_no_repeated_other_offers_in_sao():
+    m = _mechanism([NoRepeatedOtherOffers()])
+    a, b = _add_pair(m, [(1,), (2,), (5,)], [(5,), (6,), (7,)])
+    with pytest.raises(ActionConstraintViolation) as info:
+        m.run()
+    assert info.value.negotiator_id == a.id  # a offered b's earlier offer (5,)
+    assert m.offered_before((5,), a.id, by="others")
+    assert not m.offered_before((5,), a.id, by="self")
+    assert m.offered_before((5,), a.id, by="all")
+
+
+def test_no_repeated_all_offers_in_sao():
+    m = _mechanism([NoRepeatedAllOffers()])
+    a, b = _add_pair(m, [(1,), (2,), (3,)], [(5,), (6,), (2,)])
+    with pytest.raises(ActionConstraintViolation) as info:
+        m.run()
+    assert info.value.negotiator_id == b.id  # (2,) was already offered by a
+
+
+def test_countering_with_the_offer_being_rejected_counts_as_rejected():
+    # b answers a's (1,) by rejecting it and offering (1,) back: under
+    # NoRepeatedOtherRejectedOffers that offer is already rejected.
+    m = _mechanism([NoRepeatedOtherRejectedOffers()], one_offer_per_step=True)
+    a, b = _add_pair(m, [(1,), (2,)], [(1,), (6,)])
+    m.step()  # a proposes (1,)
+    assert m.offer_being_rejected(b.id) == (a.id, (1,))
+    assert not m.is_valid_offer((1,), b.id)  # what the adapter sees
+    assert m.is_valid_offer((3,), b.id)
+    with pytest.raises(ActionConstraintViolation):
+        m.step()
+
+
+@pytest.mark.parametrize(
+    "constraint_type",
+    [
+        NoRepeatedOtherOffers,
+        NoRepeatedOldOtherOffers,
+        NoRepeatedOtherRejectedOffers,
+        NoRepeatedOldOtherRejectedOffers,
+        NoRepeatedAllOffers,
+        NoRepeatedOldAllOffers,
+        NoRepeatedAllRejectedOffers,
+        NoRepeatedOldAllRejectedOffers,
+    ],
+)
+def test_tau_runs_with_other_and_all_constraints(constraint_type):
+    m = TAUMechanism(
+        issues=[make_issue(10), make_issue(["a", "b", "c"])],
+        action_constraints=[constraint_type()],
+    )
+    adapters = [
+        ConstrainedNegotiatorAdapter(base=AspirationNegotiator()) for _ in range(2)
+    ]
+    for adapter in adapters:
+        m.add(
+            adapter,
+            ufun=LUFun.random(issues=m.outcome_space.issues, reserved_value=0.0),
+        )
+    state = m.run()  # any violation would raise ActionConstraintViolation
+    assert not state.has_error, state.error_details
+    offers = [o for _, o in m.trace if o is not None]
+    if constraint_type is NoRepeatedAllOffers:
+        assert len(offers) == len(set(offers))
+        # TAU needs every negotiator to offer the agreement: impossible here
+        assert state.agreement is None
