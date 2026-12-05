@@ -1,4 +1,7 @@
 from __future__ import annotations
+
+import copy
+
 import numpy as np
 import pytest
 
@@ -198,3 +201,21 @@ def test_ordinal_issue_with_multiple_float_types():
         DiscreteOrdinalIssue([0.0, "1.0", np.asarray([10.0])[0]])
     with pytest.raises(TypeError):
         make_issue([0, 1.0, np.asarray([10.0])[0]])
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[0, 1, 3], (0, 10), (0.0, 1.0), ["a", "b"], 5],
+    ids=["cardinal", "contiguous", "continuous", "categorical", "range"],
+)
+def test_copies_keep_attributes_set_after_construction(values):
+    issue = make_issue(values, name="d")
+    issue.tag = "date"
+    issue.tag_params = {"base_date": "2027-01-11"}
+    for c in (copy.copy(issue), copy.deepcopy(issue)):
+        assert type(c) is type(issue)
+        assert c.tag == "date" and c.tag_params == {"base_date": "2027-01-11"}
+    deep = copy.deepcopy(issue)
+    assert deep.tag_params is not issue.tag_params
+    space = copy.deepcopy(make_os([issue]))
+    assert space.issues[0].tag == "date"

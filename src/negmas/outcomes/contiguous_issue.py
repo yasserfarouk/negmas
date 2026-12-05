@@ -126,12 +126,16 @@ class ContiguousIssue(RangeIssue, DiscreteIssue):
 
     def __copy__(self):
         """Returns a shallow copy of the issue (preserving the step)."""
-        return ContiguousIssue(self._values, name=self.name, step=self._step)
+        return self._carry_extras(
+            ContiguousIssue(self._values, name=self.name, step=self._step)
+        )
 
     def __deepcopy__(self, memodict={}):
         """Returns a deep copy of the issue (preserving the step)."""
         _ = memodict
-        return ContiguousIssue(self._values, name=self.name, step=self._step)
+        return self._carry_extras(
+            ContiguousIssue(self._values, name=self.name, step=self._step), memodict
+        )
 
     def __repr__(self):
         """Returns a detailed string representation for debugging."""

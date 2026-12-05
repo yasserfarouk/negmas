@@ -231,10 +231,10 @@ class StrIssue(Issue):
         )
 
     def __copy__(self):
-        return self._clone()
+        return self._carry_extras(self._clone())
 
     def __deepcopy__(self, memodict={}):
-        return self._clone()
+        return self._carry_extras(self._clone(), memodict)
 
     def __eq__(self, other):
         return (

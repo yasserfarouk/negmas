@@ -265,14 +265,45 @@ class Issue(HasMinMax, Iterable, ABC):
             name=self.name,
         )
 
+    def _carry_extras(self, new: Issue, memodict: dict | None = None) -> Issue:
+        """Gives a copy every attribute set on this issue that its constructor did not set.
+
+        Copies are rebuilt through the constructor, which knows only the issue's
+        own state; an attribute a caller attached afterwards (a tag, a unit, a
+        date base) used to vanish from every copy -- including the deep copies a
+        mechanism makes of each utility function's outcome space.
+
+        Args:
+            new: The freshly constructed copy.
+            memodict: The deepcopy memo for a deep copy; None for a shallow one.
+
+        Returns:
+            ``new``, with the extra attributes.
+        """
+        import copy
+
+        mine, theirs = getattr(self, "__dict__", None), getattr(new, "__dict__", None)
+        if not mine or theirs is None:
+            return new
+        for k, v in mine.items():
+            if k in theirs:
+                continue
+            try:
+                setattr(new, k, v if memodict is None else copy.deepcopy(v, memodict))
+            except (AttributeError, TypeError):
+                pass
+        return new
+
     def __copy__(self):
         """Returns a shallow copy of the issue."""
-        return make_issue(name=self.name, values=self._values)
+        return self._carry_extras(make_issue(name=self.name, values=self._values))
 
     def __deepcopy__(self, memodict={}):
         """Returns a deep copy of the issue."""
         _ = memodict
-        return make_issue(name=self.name, values=self._values)
+        return self._carry_extras(
+            make_issue(name=self.name, values=self._values), memodict
+        )
 
     @property
     def value_type(self):
