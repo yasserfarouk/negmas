@@ -282,10 +282,10 @@ class CountableInfiniteIssue(ContiguousIssue, InfiniteIssue):
         )
 
     def __copy__(self):
-        return self._clone()
+        return self._carry_extras(self._clone())
 
     def __deepcopy__(self, memodict={}):
-        return self._clone()
+        return self._carry_extras(self._clone(), memodict)
 
     def __repr__(self):
         return f"{self.__class__.__name__}({(self.min_value, self.max_value)}, {self.name})"
@@ -399,10 +399,10 @@ class ContinuousInfiniteIssue(ContinuousIssue, InfiniteIssue):
         )
 
     def __copy__(self):
-        return self._clone()
+        return self._carry_extras(self._clone())
 
     def __deepcopy__(self, memodict={}):
-        return self._clone()
+        return self._carry_extras(self._clone(), memodict)
 
 
 def _bound(x):

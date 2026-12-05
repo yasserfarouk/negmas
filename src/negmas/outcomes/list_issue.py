@@ -304,13 +304,16 @@ class RecordIssue(Issue):
         return cls(fields, name=d.get("name", None))
 
     def __copy__(self):
-        return RecordIssue(self._values, name=self.name)
+        return self._carry_extras(RecordIssue(self._values, name=self.name))
 
     def __deepcopy__(self, memodict={}):
         import copy
 
-        return RecordIssue(
-            [copy.deepcopy(f, memodict) for f in self._values], name=self.name
+        return self._carry_extras(
+            RecordIssue(
+                [copy.deepcopy(f, memodict) for f in self._values], name=self.name
+            ),
+            memodict,
         )
 
     def __eq__(self, other):
@@ -907,12 +910,14 @@ class ListIssue(Issue):
         )
 
     def __copy__(self):
-        return self._clone(self._values)
+        return self._carry_extras(self._clone(self._values))
 
     def __deepcopy__(self, memodict={}):
         import copy
 
-        return self._clone(copy.deepcopy(self._values, memodict))
+        return self._carry_extras(
+            self._clone(copy.deepcopy(self._values, memodict)), memodict
+        )
 
     def __eq__(self, other):
         return (
