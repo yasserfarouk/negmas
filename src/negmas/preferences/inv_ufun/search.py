@@ -20,12 +20,35 @@ from .presorting import PresortingInverseUtilityFunction
 # Finite spaces with at most this many outcomes are enumerated (exactly).
 SMALL_SPACE = 100_000
 
+# Finite spaces with more outcomes than this are never enumerated by the
+# helpers that find extremes or pick an inverter for an arbitrary ufun (see
+# `too_large_to_enumerate`). Matches the adaptive inverter's presorting limit.
+LARGE_SPACE = 1_000_000
+
 __all__ = [
     "SearchInverseUtilityFunction",
     "mutate_outcome",
     "needs_search",
     "search_pool",
+    "too_large_to_enumerate",
+    "LARGE_SPACE",
 ]
+
+
+def too_large_to_enumerate(outcome_space, limit: int | float = LARGE_SPACE) -> bool:
+    """True if `outcome_space` is finite but has more than `limit` outcomes.
+
+    Read from the cardinality, never by counting. Walking such a space outcome by
+    outcome -- to find a non-additive ufun's extremes, or to presort it --
+    takes minutes and gigabytes, so it is searched instead.
+    """
+    if outcome_space is None:
+        return False
+    try:
+        card = float(outcome_space.cardinality)
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        return False
+    return math.isfinite(card) and card > limit
 
 
 def mutate_outcome(outcome_space, outcome: Outcome) -> Outcome:
