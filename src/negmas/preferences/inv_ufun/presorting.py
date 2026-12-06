@@ -147,19 +147,18 @@ class PresortingInverseUtilityFunction(InverseUFun):
         )
         r = self._ufun.reserved_value
         r = float(r) if r is not None else float("-inf")
-        if self.rational_only:
-            rational, irrational = [], []
-            ur, uir = [], []
-            for u, o in zip(utils, outcomes):
-                if u >= r:
-                    rational.append(o)
-                    ur.append(u)
-                else:
-                    irrational.append(o)
-                    uir.append(u)
-        else:
-            rational, irrational = outcomes, []
-            ur, uir = utils, []
+        # Outcomes with a non-finite utility (-inf for an infeasible outcome,
+        # nan) are never answers to a utility query: they go after the sorted
+        # part, like irrational outcomes, so the eps scaling below stays finite.
+        rational, irrational = [], []
+        ur, uir = [], []
+        for u, o in zip(utils, outcomes):
+            if math.isfinite(u) and (not self.rational_only or u >= r):
+                rational.append(o)
+                ur.append(u)
+            else:
+                irrational.append(o)
+                uir.append(u)
         ur, uir = (
             np.asarray(ur, dtype=float).flatten(),
             np.asarray(uir, dtype=float).flatten(),
