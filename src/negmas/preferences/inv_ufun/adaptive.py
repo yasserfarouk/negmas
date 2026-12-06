@@ -14,8 +14,11 @@ inverter:
   via dynamic programming). Continuous/uncountable issues are discretized
   internally (see `BIDSInverseUtilityFunction`), so this applies to hybrid and
   fully-continuous outcome spaces too.
-* Any other ufun type → `PresortingInverseUtilityFunction` regardless of size
-  (BIDS only works with additive ufuns).
+* Any other ufun type on a small/medium space → `PresortingInverseUtilityFunction`;
+  on a finite space larger than ``max_presorting_outcomes`` →
+  `SearchInverseUtilityFunction`, which never enumerates (BIDS only works with
+  additive ufuns, and presorting would enumerate the whole discrete space
+  whatever its ``max_cache_size``).
 
 This class is the recommended entry point when you do not want to couple your code
 to a specific inverter implementation.
@@ -53,8 +56,9 @@ class AdaptiveInverseUtilityFunction(InverseUFun):
       `BIDSInverseUtilityFunction`: approximate dynamic programming, scalable to
       hundreds of issues / 10^250 outcomes. Continuous issues are discretized
       internally, so this includes continuous and hybrid outcome spaces.
-    * **Large non-additive spaces** → `PresortingInverseUtilityFunction` with
-      sampling (``max_cache_size`` limits the cached outcomes).
+    * **Large non-additive spaces** (finite, cardinality >
+      ``max_presorting_outcomes``) → `SearchInverseUtilityFunction`: presorting
+      over a searched pool of outcomes; never enumerates.
 
     All ``InverseUFun`` method calls are forwarded to the selected delegate.
     The fallback/tolerance behavior is inherited from the delegate (which is
@@ -120,7 +124,11 @@ class AdaptiveInverseUtilityFunction(InverseUFun):
     def _select_delegate(self) -> InverseUFun:
         """Chooses (without initializing) the best concrete inverter for *ufun*."""
         from ..crisp.linear import LinearAdditiveUtilityFunction
-        from .search import SearchInverseUtilityFunction, needs_search
+        from .search import (
+            SearchInverseUtilityFunction,
+            needs_search,
+            too_large_to_enumerate,
+        )
 
         if needs_search(self._ufun.outcome_space):
             # list (or other non-enumerable) issues: search, never enumerate
@@ -158,6 +166,15 @@ class AdaptiveInverseUtilityFunction(InverseUFun):
                 n_samples=self._bids_n_samples,
                 continuous_levels=self._bids_continuous_levels,
             )
+        if too_large_to_enumerate(self._ufun.outcome_space, self._max_presorting):
+            # Presorting would enumerate the whole discrete space (its
+            # ``max_cache_size`` cannot shrink an already-discrete space).
+            kw = {
+                k: v
+                for k, v in self._presorting_kwargs.items()
+                if k in ("rational_only", "eps", "rel_eps", "clamp_tolerance")
+            }
+            return SearchInverseUtilityFunction(self._ufun, **kw)
         return PresortingInverseUtilityFunction(self._ufun, **self._presorting_kwargs)
 
     def init(self) -> None:

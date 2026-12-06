@@ -315,9 +315,15 @@ class BaseUtilityFunction(Preferences, ABC):
         search_space = provided_space if provided_space else self.outcome_space
 
         if search_space and not outcomes:
-            from negmas.preferences.inv_ufun.search import needs_search
+            from negmas.preferences.inv_ufun.search import (
+                needs_search,
+                too_large_to_enumerate,
+            )
 
-            if needs_search(search_space):
+            # `enumerate_or_sample` honours `max_cardinality` only for a
+            # continuous space: a discrete one is enumerated whole, so a large
+            # discrete space is searched instead of walked.
+            if needs_search(search_space) or too_large_to_enumerate(search_space):
                 outcomes = _searched_extremes(self, search_space)
             else:
                 outcomes = search_space.enumerate_or_sample(
