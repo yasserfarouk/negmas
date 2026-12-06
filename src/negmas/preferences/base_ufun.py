@@ -346,12 +346,20 @@ class BaseUtilityFunction(Preferences, ABC):
         worst, best = None, None
         for o in outcomes_list:
             u = self(o)
+            # A non-finite utility (-inf for an infeasible outcome, nan) is not
+            # an extreme: a -inf minimum would make every normalization and
+            # inverter scale meaningless.
+            if u is None or not math.isfinite(u):
+                continue
             if u < mn:
                 worst, mn = o, u
             if u > mx:
                 best, mx = o, u
         if worst is None or best is None:
-            raise ValueError(f"Could not find worst and best outcomes for {self}")
+            raise ValueError(
+                f"Could not find worst and best outcomes for {self}: no outcome "
+                "considered has a finite utility"
+            )
 
         result = (worst, best)
 
