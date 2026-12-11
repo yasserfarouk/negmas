@@ -234,18 +234,23 @@ def _sample_issues(
     if remaining == 0:
         return old_values
 
+    # Draw enough to expect the shortfall even after duplicates: in a crowded
+    # space most draws repeat an outcome already found.
+    draws = remaining
+    if n_total is not None and n_total != float("inf"):
+        fresh = max(1, n_total - len(old_values))
+        draws = min(int(2 * remaining * n_total / fresh) + 1, 10 * n + 10)
+
     samples = []
 
     for issue in issues:
         samples.append(
-            issue.rand_outcomes(
-                n=remaining, with_replacement=True, fail_if_not_enough=True
-            )
+            issue.rand_outcomes(n=draws, with_replacement=True, fail_if_not_enough=True)
         )
 
     _v = []
 
-    for i in range(remaining):
+    for i in range(draws):
         _v.append([s[i] for s in samples])
 
     new_values = []
@@ -258,10 +263,11 @@ def _sample_issues(
         return set(list(values)[:n])
     if remaining < 1:
         return values
-    return values.union(
-        _sample_issues(
-            issues, remaining, with_replacement, n_total, values, trial + 1, max_trials
-        )
+    # Recurse with the FULL target: `values` already holds what was found, so
+    # passing the shortfall here made the inner call truncate instead of top
+    # up, and every duplicate drawn was lost.
+    return _sample_issues(
+        issues, n, with_replacement, n_total, values, trial + 1, max_trials
     )
 
 
