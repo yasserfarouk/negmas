@@ -296,11 +296,21 @@ def _fast_state_copy(state):
     any way ``copy.copy`` would honour are copied by ``copy.copy`` itself.
     """
     cls = type(state)
+    if not _uses_fast_state_copy(cls):
+        return _copy.copy(state)
+    new = cls.__new__(cls)
+    for name in _SHALLOW_COPY_PLANS[cls][0]:
+        _object_setattr(new, name, getattr(state, name))
+    return new
+
+
+def _uses_fast_state_copy(cls: type) -> bool:
+    """Whether `_fast_state_copy` copies instances of ``cls`` directly (right now)."""
     try:
         plan = _SHALLOW_COPY_PLANS[cls]
     except KeyError:
         plan = _SHALLOW_COPY_PLANS[cls] = _shallow_copy_plan(cls)
-    if (
+    return not (
         plan is None
         or getattr(cls, "__copy__", None) is not None
         or cls in _copyreg.dispatch_table
@@ -308,15 +318,11 @@ def _fast_state_copy(state):
         or cls.__reduce__ is not _OBJECT_REDUCE
         or getattr(cls, "__getstate__", None) is not plan[1]
         or cls.__setstate__ is not plan[2]
-    ):
-        return _copy.copy(state)
-    new = cls.__new__(cls)
-    for name in plan[0]:
-        _object_setattr(new, name, getattr(state, name))
-    return new
+    )
 
 
 _OBJECT_REDUCE_EX = object.__reduce_ex__
+_DEEPCOPY_DISPATCH = getattr(_copy, "_deepcopy_dispatch", {})
 _OBJECT_REDUCE = object.__reduce__
 _object_setattr = object.__setattr__
 
@@ -363,6 +369,50 @@ def _fast_asdict(inst) -> dict[str, Any]:
             return asdict(inst)
         d[a.name] = v
     return d
+
+
+def _is_plain_data(v) -> bool:
+    """True for exact scalars and exact tuples/lists/sets/frozensets/dicts of them
+    (recursively, dict keys included): values whose copying runs no user code and
+    cannot fail."""
+    t = type(v)
+    if t in _PLAIN_SCALAR_TYPES:
+        return True
+    if t is list or t is tuple or t is set or t is frozenset:
+        for x in v:
+            if type(x) not in _PLAIN_SCALAR_TYPES and not _is_plain_data(x):
+                return False
+        return True
+    if t is dict:
+        for k, x in v.items():
+            if type(k) not in _PLAIN_SCALAR_TYPES:
+                return False
+            if type(x) not in _PLAIN_SCALAR_TYPES and not _is_plain_data(x):
+                return False
+        return True
+    return False
+
+
+def _deepcopy_is_unobservable(state) -> bool:
+    """True when ``copy.deepcopy(state)`` has no effect besides returning a copy.
+
+    That is the case when the copy is made by `MechanismState.__deepcopy__` with
+    `_fast_state_copy` taking its direct path and every field holds plain data
+    (see `_is_plain_data`): no user code runs and nothing can raise. Discarding
+    such a copy without making it is then indistinguishable from making it.
+    """
+    cls = type(state)
+    if (
+        cls in _DEEPCOPY_DISPATCH
+        or getattr(cls, "__deepcopy__", None) is not MechanismState.__deepcopy__
+        or not _uses_fast_state_copy(cls)
+    ):
+        return False
+    for name in _SHALLOW_COPY_PLANS[cls][0]:
+        v = getattr(state, name)
+        if type(v) not in _PLAIN_SCALAR_TYPES and not _is_plain_data(v):
+            return False
+    return True
 
 
 @define
