@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import types
 from typing import Callable
 
 from .negotiator import Negotiator
@@ -33,6 +34,28 @@ _NOT_DELEGATED = frozenset(
 )
 
 
+#: Exact types that are always instances of ``typing.Callable`` (they define
+#: ``__call__``), so ``__getattribute__`` can skip the slow ABC instance check.
+_ALWAYS_CALLABLE_TYPES = frozenset(
+    (types.MethodType, types.FunctionType, types.BuiltinMethodType, functools.partial)
+)
+
+_object_getattribute = object.__getattribute__
+
+#: Per concrete class: True when ``super().__getattribute__`` inside
+#: `ControlledNegotiator` resolves to ``object.__getattribute__`` (no class after
+#: it in the MRO overrides it), so it can be called directly.
+_PLAIN_GETATTRIBUTE: dict[type, bool] = {}
+
+
+def _uses_object_getattribute(cls: type) -> bool:
+    mro = cls.__mro__
+    for base in mro[mro.index(ControlledNegotiator) + 1 :]:
+        if "__getattribute__" in base.__dict__:
+            return base.__dict__["__getattribute__"] is _object_getattribute
+    return False
+
+
 class ControlledNegotiator(Negotiator):
     """
     A negotiator that can be used to pass all method calls to a parent (Controller).
@@ -52,19 +75,46 @@ class ControlledNegotiator(Negotiator):
         Args:
             item: Item.
         """
-        if item.startswith("_") or item in _NOT_DELEGATED:
-            return super().__getattribute__(item)
-        parent = super().__getattribute__("__dict__").get("_Negotiator__parent", None)
+        cls = type(self)
+        try:
+            plain = _PLAIN_GETATTRIBUTE[cls]
+        except KeyError:
+            plain = _PLAIN_GETATTRIBUTE[cls] = _uses_object_getattribute(cls)
+        if not plain or type(item) is not str:
+            return ControlledNegotiator._delegating_getattribute(self, item)
+        # Same logic as `_delegating_getattribute` with ``super().__getattribute__``
+        # replaced by the ``object.__getattribute__`` it resolves to.
+        if item[:1] == "_" or item in _NOT_DELEGATED:
+            return _object_getattribute(self, item)
+        d = _object_getattribute(self, "__dict__")
+        parent = d.get("_Negotiator__parent", None)
         if parent is None:
-            return super().__getattribute__(item)
+            return _object_getattribute(self, item)
         attr = getattr(parent, item, None)
         if attr is None:
-            return super().__getattribute__(item)
+            return _object_getattribute(self, item)
+        if type(attr) in _ALWAYS_CALLABLE_TYPES or isinstance(attr, Callable):
+            return functools.partial(attr, negotiator_id=d["_NamedObject__uuid"])
+        return _object_getattribute(self, item)
+
+    def _delegating_getattribute(self, item):
+        if item.startswith("_") or item in _NOT_DELEGATED:
+            return super(ControlledNegotiator, self).__getattribute__(item)
+        parent = (
+            super(ControlledNegotiator, self)
+            .__getattribute__("__dict__")
+            .get("_Negotiator__parent", None)
+        )
+        if parent is None:
+            return super(ControlledNegotiator, self).__getattribute__(item)
+        attr = getattr(parent, item, None)
+        if attr is None:
+            return super(ControlledNegotiator, self).__getattribute__(item)
         if isinstance(attr, Callable):
             return functools.partial(
                 attr,
-                negotiator_id=super().__getattribute__("__dict__")[
-                    "_NamedObject__uuid"
-                ],
+                negotiator_id=super(ControlledNegotiator, self).__getattribute__(
+                    "__dict__"
+                )["_NamedObject__uuid"],
             )
-        return super().__getattribute__(item)
+        return super(ControlledNegotiator, self).__getattribute__(item)
