@@ -102,6 +102,31 @@ TAWI = TypeVar("TAWI", bound=AgentWorldInterface)
 TAgent = TypeVar("TAgent", bound=Agent)
 
 
+#: Exact annotation value types that `to_flat_dict` returns unchanged.
+_FLAT_ANNOTATION_VALUE_TYPES = frozenset((str, int, float, bool, type(None)))
+
+
+def _flat_annotation(annotation: dict[str, Any]) -> dict[str, Any]:
+    """Returns ``to_flat_dict(annotation)`` without serializing an already flat dict.
+
+    An annotation whose keys are all ``str`` not starting with ``_`` (``serialize``
+    drops private keys) and whose values are all exactly ``str``, ``int``, ``float``,
+    ``bool`` or ``None`` comes out of ``to_flat_dict`` with the same keys, order,
+    values and value types, so it is returned as a copy directly. Anything else goes
+    through ``to_flat_dict``.
+    """
+    if type(annotation) is not dict or not annotation:
+        return to_flat_dict(annotation)
+    for k, v in annotation.items():
+        if (
+            type(k) is not str
+            or k[:1] == "_"
+            or type(v) not in _FLAT_ANNOTATION_VALUE_TYPES
+        ):
+            return to_flat_dict(annotation)
+    return dict(annotation)
+
+
 class World(
     EventSink,
     EventSource,
@@ -1514,7 +1539,7 @@ class World(
             "caller": negotiation.caller.id if negotiation.caller is not None else None,
         }
         if negotiation.annotation:
-            record.update(to_flat_dict(negotiation.annotation))
+            record.update(_flat_annotation(negotiation.annotation))
         dd = mechanism.state.asdict()
         dd = {(k if k not in record.keys() else f"{k}_neg"): v for k, v in dd.items()}
         dd["history"] = [_.asdict() for _ in mechanism.history]
