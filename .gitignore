@@ -186,6 +186,7 @@ NUL*
 **/NUL:
 **/NUL*
 coding_agents/
+.workmux/
 
 # Genius bridge generated files
 /etc/templates/
