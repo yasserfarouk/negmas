@@ -35,6 +35,7 @@ from negmas.common import (
     NegotiatorMechanismInterface,
     TRACE_ELEMENT_MEMBERS,
     TraceElement,
+    _fast_state_copy,
 )
 from negmas.events import Event, EventSource
 from negmas.helpers import snake_case
@@ -2182,7 +2183,7 @@ class Mechanism(
         # Always create a copy with modified relative_time field based on the NMI
         # We cannot shortcut even when nmi == shared_nmi because _current_state
         # uses _internal_nmi (strictest limits), not shared_nmi
-        state = copy.copy(self._current_state)
+        state = _fast_state_copy(self._current_state)
         object.__setattr__(state, "relative_time", self._relative_time_for(nmi))
         return state
 
