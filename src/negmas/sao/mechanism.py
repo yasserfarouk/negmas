@@ -23,6 +23,7 @@ from negmas.helpers.strings import humanize_time
 from ..common import TRACE_ELEMENT_MEMBERS, TraceElement
 from ..events import Event
 from ..helpers import TimeoutCaller, TimeoutError, exception2str
+from ..helpers.timeout import TimeLimitExceeded
 from ..mechanisms import Mechanism, MechanismStepResult
 from ..offer_constraints import NoOfferingJustRejectedOutcome, OfferingMechanismMixin
 from ..outcomes.common import ExtendedOutcome, Outcome, extract_data, extract_outcome
@@ -699,8 +700,10 @@ class SAOMechanism(
                         if given_response
                         else TimeoutCaller.run(fun, timeout=timeout)
                     )
-            except TimeoutError:
+            except TimeoutError as e:
                 response = None
+                if isinstance(e, TimeLimitExceeded):
+                    exceptions[negotiator.id].append(str(e))
             except Exception:
                 fun = functools.partial(negotiator, *args, **kwargs)
                 __strt = time.perf_counter()
@@ -720,8 +723,10 @@ class SAOMechanism(
                             if given_response
                             else TimeoutCaller.run(fun, timeout=timeout)
                         )
-                except TimeoutError:
+                except TimeoutError as e:
                     response = None
+                    if isinstance(e, TimeLimitExceeded):
+                        exceptions[negotiator.id].append(str(e))
                 except Exception as ex:
                     exceptions[negotiator.id].append(exception2str())
                     if self.ignore_negotiator_exceptions:
