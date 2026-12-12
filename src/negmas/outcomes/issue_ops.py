@@ -6,6 +6,7 @@ import copy
 import itertools
 import json
 import numbers
+import random
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
@@ -329,6 +330,17 @@ def sample_issues(
         raise ValueError(
             "Cannot sample unknown number of outcomes from continuous outcome spaces"
         )
+    if (
+        not with_replacement
+        and n_total is not None
+        and n_total != float("inf")
+        and n_outcomes >= n_total
+    ):
+        # Asking for at least every outcome: return them all (in random order)
+        # instead of drawing until the trial budget runs out.
+        outcomes = list(enumerate_discrete_issues(issues=issues))  # type: ignore
+        random.shuffle(outcomes)
+        return outcomes
     return list(
         _sample_issues(issues, n_outcomes, with_replacement, n_total, set(), 0, 10)
     )
