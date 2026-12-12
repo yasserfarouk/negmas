@@ -75,15 +75,19 @@ def test_timeout_caller_swallowed_interrupt_keeps_timeout():
     finished = threading.Event()
 
     def stubborn():
-        end = time.perf_counter() + 0.5
-        while time.perf_counter() < end:
-            try:
-                while time.perf_counter() < end:
+        # The single interrupt may land outside the inner try (e.g. on the outer
+        # loop test) and end the call early, so signal the end in a finally.
+        try:
+            end = time.perf_counter() + 0.5
+            while time.perf_counter() < end:
+                try:
+                    while time.perf_counter() < end:
+                        pass
+                except BaseException:  # noqa: BLE001 - negotiators do this
                     pass
-            except BaseException:  # noqa: BLE001 - negotiators do this
-                pass
-        finished.set()
-        return "late"
+            return "late"
+        finally:
+            finished.set()
 
     with pytest.raises(TimeoutError):
         TimeoutCaller.run(stubborn, 0.05)
