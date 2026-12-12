@@ -342,20 +342,22 @@ def _plain_value(v):
     if t is list or t is tuple or t is set or t is frozenset:
         items = []
         for x in v:
-            y = _plain_value(x)
-            if y is _NOT_PLAIN:
-                return _NOT_PLAIN
-            items.append(y)
+            if type(x) not in _PLAIN_SCALAR_TYPES:
+                x = _plain_value(x)
+                if x is _NOT_PLAIN:
+                    return _NOT_PLAIN
+            items.append(x)
         return t(items)
     if t is dict:
         d = {}
         for k, x in v.items():
             if type(k) not in _PLAIN_SCALAR_TYPES:
                 return _NOT_PLAIN
-            y = _plain_value(x)
-            if y is _NOT_PLAIN:
-                return _NOT_PLAIN
-            d[k] = y
+            if type(x) not in _PLAIN_SCALAR_TYPES:
+                x = _plain_value(x)
+                if x is _NOT_PLAIN:
+                    return _NOT_PLAIN
+            d[k] = x
         return d
     return _NOT_PLAIN
 
@@ -364,10 +366,13 @@ def _fast_asdict(inst) -> dict[str, Any]:
     """Returns ``attrs.asdict(inst)``, faster when all values are plain data."""
     d = {}
     for a in inst.__attrs_attrs__:
-        v = _plain_value(getattr(inst, a.name))
-        if v is _NOT_PLAIN:
-            return asdict(inst)
-        d[a.name] = v
+        name = a.name
+        v = getattr(inst, name)
+        if type(v) not in _PLAIN_SCALAR_TYPES:
+            v = _plain_value(v)
+            if v is _NOT_PLAIN:
+                return asdict(inst)
+        d[name] = v
     return d
 
 
