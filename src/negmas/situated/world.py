@@ -27,6 +27,7 @@ from negmas.config import negmas_config
 from negmas.events import Event, EventLogger, EventSink, EventSource
 from negmas.genius import ANY_JAVA_PORT, DEFAULT_JAVA_PORT, get_free_tcp_port
 from negmas.helpers import (
+    InsertionOrderedSet,
     create_loggers,
     exception2str,
     get_class,
@@ -466,7 +467,11 @@ class World(
         self.agent_exceptions: dict[str, list[tuple[int, str]]] = defaultdict(list)
         self.negotiator_exceptions: dict[str, list[tuple[int, str]]] = defaultdict(list)
         self._negotiations: dict[str, NegotiationInfo] = {}
-        self.unsigned_contracts: dict[int, set[Contract]] = defaultdict(set)
+        # insertion-ordered: a plain set iterates in hash order, which changes
+        # between processes and makes seeded worlds irreproducible
+        self.unsigned_contracts: dict[int, InsertionOrderedSet[Contract]] = defaultdict(
+            InsertionOrderedSet
+        )
         self.breach_processing = breach_processing
         self.n_steps = n_steps
         self.save_signed_contracts = save_signed_contracts
@@ -1495,7 +1500,12 @@ class World(
                         for partner in contract.partners:
                             agent_cancelled[partner].append((contract, rejectors))
                         cancelled.append(contract)
-                everyone = set(agent_signed.keys()).union(set(agent_cancelled.keys()))
+                # deterministic (insertion) order, not hash order
+                everyone = list(
+                    dict.fromkeys(
+                        list(agent_signed.keys()) + list(agent_cancelled.keys())
+                    )
+                )
                 for agent_id in everyone:
                     cinfo = agent_cancelled[agent_id]
                     rejectors = [_[1] for _ in cinfo]

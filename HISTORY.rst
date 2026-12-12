@@ -6,6 +6,11 @@ Unreleased
 
 **Fixed:**
 
+* [situated] Contracts are signed, reported to agents (``on_contracts_finalized``)
+  and logged in the same order in every process. They were kept in plain sets,
+  so their order changed with ``PYTHONHASHSEED`` even in a seeded world; they now
+  use the new insertion-ordered ``InsertionOrderedSet``
+  (``negmas.helpers.types``).
 * [sao, gb] An offer given as a list (instead of a tuple) no longer crashes the
   mechanism with ``TypeError: unhashable type: 'list'`` now that offers are kept
   in sets. SAO and GB mechanisms turn a list outcome in a negotiator's response

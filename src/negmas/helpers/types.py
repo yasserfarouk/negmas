@@ -9,6 +9,7 @@ import sys
 import functools
 import importlib
 import json
+from collections.abc import MutableSet
 from enum import Enum
 from os import PathLike
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any, Callable, overload
 import stringcase
 
 __all__ = [
+    "InsertionOrderedSet",
     "PathLike",
     "TYPE_START",
     "ReturnCause",
@@ -345,3 +347,40 @@ def is_jsonable(x):
 #               this object.
 #             - You should **never** call `adjust_params()` directly anywhere.
 #         """
+
+
+class InsertionOrderedSet(MutableSet):
+    """A set that iterates in insertion order.
+
+    Python's ``set`` iterates in an order that depends on the hash of its
+    elements. For strings (and objects hashed through strings) that hash is
+    randomised per process (``PYTHONHASHSEED``), so iterating a ``set`` makes
+    otherwise seeded simulations irreproducible across processes. This class
+    is a drop-in replacement for the operations the simulation code needs.
+    """
+
+    __slots__ = ("_d",)
+
+    def __init__(self, iterable=()):
+        self._d = dict.fromkeys(iterable)
+
+    def __contains__(self, x) -> bool:
+        return x in self._d
+
+    def __iter__(self):
+        return iter(self._d)
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+    def add(self, value) -> None:
+        self._d[value] = None
+
+    def discard(self, value) -> None:
+        self._d.pop(value, None)
+
+    def remove(self, value) -> None:
+        del self._d[value]
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({list(self._d)!r})"

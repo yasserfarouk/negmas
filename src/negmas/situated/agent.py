@@ -9,6 +9,7 @@ from typing import Any, Generic, TypeVar
 from negmas.common import MechanismState, NegotiatorMechanismInterface
 from negmas.events import Event, EventSink, EventSource, Notifier
 from negmas.helpers.inout import ConfigReader
+from negmas.helpers.types import InsertionOrderedSet
 from negmas.mechanisms import Mechanism
 from negmas.negotiators import Negotiator
 from negmas.outcomes import Issue
@@ -63,7 +64,7 @@ class Agent(Entity, EventSink, ConfigReader, Notifier, Rational, Generic[TAWI], 
         self._requested_negotiations: dict[str, NegotiationRequestInfo] = {}
         self._accepted_requests: dict[str, NegotiationRequestInfo] = {}
         self.contracts: list[Contract] = []
-        self._unsigned_contracts: set[Contract] = set()
+        self._unsigned_contracts: InsertionOrderedSet[Contract] = InsertionOrderedSet()
         self._awi: TAWI | None = None
         self._private_info: dict[str, Any] = private_info if private_info else dict()
 
