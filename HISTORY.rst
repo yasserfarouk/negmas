@@ -33,6 +33,33 @@ Unreleased
   ``TAUNegotiatorAdapter``) measures "nearest" in utility, in the outcome
   space, or any weighted mix (``utility_weight``, ``outcome_weight``), and
   samples large outcome spaces instead of enumerating them.
+* [helpers] ``force_single_thread``/``single_thread`` take
+  ``check_time_limits`` (default ``False``) and ``margin``. With checks on,
+  negotiator calls still run in the caller's thread (no per-call thread hop), but
+  time limits are enforced. A call that ends late times out as in threaded mode.
+  A call still running after ``margin`` times its limit is interrupted by a
+  watchdog thread and raises ``TimeLimitExceeded`` (a ``TimeoutError``), which
+  holds the traceback of where it was stuck. ``SAOMechanism`` treats it as a
+  timeout and records the report in its exceptions, so worlds list it in
+  ``negotiator_exceptions``. The mode can be switched on without code using
+  ``NEGMAS_SINGLE_THREAD=1|check`` and ``NEGMAS_TIME_LIMIT_MARGIN``.
+* [situated] ``World(save_details_at_end=...)`` (or
+  ``NEGMAS_SAVE_DETAILS_AT_END=1``) writes the detail tables (simsteps, negs,
+  actions) once when the simulation ends, instead of rewriting them after every
+  step. They are written from the new ``World.on_simulation_end()`` hook. The
+  hook runs once: after the last step, when ``step()`` finds the simulation over,
+  and when ``run()`` returns or is ended by an exception. ``World.save_details()``
+  writes the tables at any time; it falls back to csv if the storage format fails
+  and never raises.
+
+**Performance:**
+
+* [common, mechanisms] Faster state copies (``state_for``, ``state4history``,
+  ``MechanismState.asdict``) for plain attrs states. The history copy at the
+  start of a step is skipped when it cannot be observed.
+* [negotiators] Faster attribute access on ``ControlledNegotiator``.
+* [situated] Negotiation records with already-flat annotations skip
+  ``to_flat_dict``.
 
 **Changed:**
 
