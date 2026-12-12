@@ -298,6 +298,7 @@ class World(
         name: str | None = None,
         id: str | None = None,
         storage_format: TableStorageFormat | None = None,
+        save_details_at_end: bool | None = None,
     ):
         """Initialize the instance.
 
@@ -360,11 +361,22 @@ class World(
             name: Name.
             id: Id.
             storage_format: Format for saving tables ('csv', 'gzip', 'parquet'). Defaults to DEFAULT_TABLE_STORAGE_FORMAT.
+            save_details_at_end: If True, the detail tables (simsteps, negs, actions; see
+                ``saved_details_level``) are written once when the simulation ends (see
+                `on_simulation_end`) instead of being rewritten after every step, which is
+                much faster for long simulations. None (default) reads the environment
+                variable ``NEGMAS_SAVE_DETAILS_AT_END`` (``1`` to enable; off otherwise).
         """
         self._debug = debug
         self._storage_format: TableStorageFormat = (
             storage_format if storage_format else DEFAULT_TABLE_STORAGE_FORMAT
         )
+        if save_details_at_end is None:
+            save_details_at_end = os.environ.get(
+                "NEGMAS_SAVE_DETAILS_AT_END", ""
+            ).strip().lower() in ("1", "true", "yes", "on")
+        self._save_details_at_end = save_details_at_end
+        self._simulation_ended = False
         if debug:
             ignore_agent_exceptions = False
             ignore_negotiation_exceptions = False
@@ -2101,6 +2113,19 @@ class World(
             - Never mix calls with `n_neg_steps` equaling `None` and an integer.
             - Never call this method again on a world if it ever returned `False` on that world.
         """
+        stepped = self._step(n_neg_steps, n_mechanisms, actions, neg_actions)
+        if not stepped or self.current_step >= self.n_steps:
+            self.on_simulation_end()
+        return stepped
+
+    def _step(
+        self,
+        n_neg_steps: int | None = None,
+        n_mechanisms: int | None = None,
+        actions: dict[str, Any] | None = None,
+        neg_actions: dict[str, dict[str, MechanismAction | None]] | None = None,
+    ) -> bool:
+        """Implements `step` (without calling `on_simulation_end`)."""
         if self.time >= self.time_limit:
             return False
         if self.current_step >= self.n_steps:
@@ -2210,6 +2235,8 @@ class World(
             #         | {k: v[-1] for k, v in self._stats.items()}
             #         | self.extra_sim_step_info_pre()
             #     )
+            if getattr(self, "_save_details_at_end", False):
+                return
             assert self._extra_folder is not None
             save_table(
                 self._sim_info,
@@ -2705,25 +2732,85 @@ class World(
         """
         return list(_ for _ in self._saved_breaches.values() if not _["resolved"])
 
+    def on_simulation_end(self) -> None:
+        """Called once when the simulation ends.
+
+        Called after the step that reaches ``n_steps``, when `step` finds that the
+        simulation is over (step or time limit), and when `run` (or
+        `run_with_progress`) returns or is ended by an exception.
+
+        Remarks:
+            - Writes the detail tables if they are saved only at the end
+              (``save_details_at_end``).
+            - Overrides must call this implementation.
+        """
+        if getattr(self, "_simulation_ended", False):
+            return
+        self._simulation_ended = True
+        if getattr(self, "_save_details_at_end", False):
+            self.save_details()
+
+    def save_details(self) -> None:
+        """Writes the detail tables (simsteps, negs, actions) collected so far.
+
+        Each table is written separately; a table that cannot be written in the
+        world's storage format is written as csv instead. Failures are recorded in
+        `simulation_exceptions` and never raised.
+        """
+        if self._saved_details_level < 1 or self._extra_folder is None:
+            return
+        tables: list[tuple[str, Any, list[str] | None]] = [
+            ("simsteps.csv", self._sim_info, None)
+        ]
+        if self._saved_details_level >= 2:
+            tables.append(("negs.csv", list(self._neg_info.values()), None))
+        if self._saved_details_level >= 3:
+            tables.append(
+                (
+                    "actions.csv",
+                    self._offer_info,
+                    [_[0] for _ in self._offer_info_cols],  # type: ignore
+                )
+            )
+        for name, data, columns in tables:
+            path = self._extra_folder / name
+            formats = [self._storage_format]
+            if self._storage_format != "csv":
+                formats.append("csv")
+            for fmt in formats:
+                try:
+                    save_table(data, path, columns=columns, storage_format=fmt)
+                    break
+                except Exception:
+                    self.simulation_exceptions[self._current_step].append(
+                        exception2str()
+                    )
+
     def run(self):
         """Runs the simulation until it ends"""
         self._start_time = time.perf_counter()
-        for _ in range(self.n_steps):
-            if self.time >= self.time_limit:
-                break
-            if not self.step():
-                break
+        try:
+            for _ in range(self.n_steps):
+                if self.time >= self.time_limit:
+                    break
+                if not self.step():
+                    break
+        finally:
+            self.on_simulation_end()
 
     def run_with_progress(self, callback: Callable[[int], None] | None = None) -> None:
         """Runs the simulation showing progress, with optional callback"""
         from rich.progress import track
 
         self._start_time = time.perf_counter()
-        for _ in track(range(self.n_steps)):
-            if self.time >= self.time_limit:
-                break
-            if not self.step():
-                break
+        try:
+            for _ in track(range(self.n_steps)):
+                if self.time >= self.time_limit:
+                    break
+                if not self.step():
+                    break
+        finally:
+            self.on_simulation_end()
 
     def register(self, x: Entity, simulation_priority: int = 0):
         """
