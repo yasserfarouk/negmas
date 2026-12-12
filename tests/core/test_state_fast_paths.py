@@ -291,3 +291,131 @@ def test_fast_state_copy_takes_the_fast_path(cls, monkeypatch):
 
     monkeypatch.setattr(common._copy, "copy", fail)
     assert type(_fast_state_copy(s)) is cls
+
+
+class _CountingDeepcopy:
+    count = 0
+
+    def __deepcopy__(self, memo):
+        type(self).count += 1
+        return self
+
+
+class _RaisingDeepcopy:
+    def __deepcopy__(self, memo):
+        raise RuntimeError("cannot deepcopy")
+
+
+@pytest.mark.parametrize(
+    "value,plain",
+    [
+        (None, True),
+        ((1, "a", 2.5), True),
+        ([("n", (1, 2)), ("m", None)], True),
+        ({"k": [1, {"x": (2,)}]}, True),
+        ({1, 2}, True),
+        ({(1, 2): "tuple key"}, False),
+        (np.int64(1), False),
+        ([np.float64(1.0)], False),
+        (_CountingDeepcopy(), False),
+        ({"k": _RaisingDeepcopy()}, False),
+        (ThreadState(), False),
+        (_NT(1, 2), False),
+    ],
+)
+def test_deepcopy_is_unobservable_only_for_plain_data(value, plain):
+    from negmas.common import _deepcopy_is_unobservable
+
+    s = SAOState()
+    object.__setattr__(s, "current_data", value)
+    assert _deepcopy_is_unobservable(s) is plain
+
+
+@pytest.mark.parametrize("cls", list(_CUSTOM_COPY), ids=lambda c: c.__name__)
+def test_deepcopy_is_observable_for_classes_customising_copy(cls):
+    from negmas.common import _deepcopy_is_unobservable
+
+    assert not _deepcopy_is_unobservable(cls())
+
+
+def _negotiation(mechanism_cls=SAOMechanism, seed=3):
+    random.seed(seed)
+    np.random.seed(seed)
+    issues = [make_issue(6, "a"), make_issue(4, "b")]
+    m = mechanism_cls(issues=issues, n_steps=25)
+    for _ in range(2):
+        m.add(
+            AspirationNegotiator(),
+            preferences=U.random(issues=issues, reserved_value=0.85),
+        )
+    return m
+
+
+def _trace(m):
+    text = repr(
+        (
+            [
+                {k: v for k, v in attrs.asdict(h).items() if "time" not in k}
+                for h in m.history
+            ],
+            m.state.agreement,
+            m.state.step,
+            m.state.timedout,
+        )
+    )
+    for i, n in enumerate(m.negotiators):
+        text = text.replace(n.id, f"<negotiator {i}>")
+    return text
+
+
+def test_skipping_the_unused_history_copy_changes_nothing(monkeypatch):
+    import negmas.mechanisms as mechanisms
+
+    m = _negotiation()
+    m.run()
+    got = _trace(m)
+    # real SAO states do take the skip
+    assert mechanisms._deepcopy_is_unobservable(m.state)
+    assert all(mechanisms._deepcopy_is_unobservable(h) for h in m.history)
+    monkeypatch.setattr(mechanisms, "_deepcopy_is_unobservable", lambda s: False)
+    m = _negotiation()
+    m.run()
+    assert _trace(m) == got
+    assert len(m.history) > 3
+
+
+class _CountingMechanism(SAOMechanism):
+    calls = 0
+
+    @property
+    def state4history(self):
+        type(self).calls += 1
+        return super().state4history
+
+
+def test_overridden_state4history_is_still_called_every_time(monkeypatch):
+    import negmas.mechanisms as mechanisms
+
+    m = _negotiation(_CountingMechanism)
+    m.run()
+    fast_calls, _CountingMechanism.calls = _CountingMechanism.calls, 0
+    monkeypatch.setattr(mechanisms, "_deepcopy_is_unobservable", lambda s: False)
+    m = _negotiation(_CountingMechanism)
+    m.run()
+    assert fast_calls == _CountingMechanism.calls > 0
+
+
+def test_unplain_state_values_are_still_deep_copied_at_step_start():
+    _CountingDeepcopy.count = 0
+    m = _negotiation()
+    m.step()
+    m._current_state.current_data = _CountingDeepcopy()  # type: ignore
+    before = _CountingDeepcopy.count
+    m.step()
+    assert _CountingDeepcopy.count > before
+
+    m = _negotiation()
+    m.step()
+    m._current_state.current_data = {"bad": _RaisingDeepcopy()}  # type: ignore
+    with pytest.raises(RuntimeError, match="cannot deepcopy"):
+        m.step()

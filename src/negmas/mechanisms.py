@@ -35,6 +35,7 @@ from negmas.common import (
     NegotiatorMechanismInterface,
     TRACE_ELEMENT_MEMBERS,
     TraceElement,
+    _deepcopy_is_unobservable,
     _fast_state_copy,
 )
 from negmas.events import Event, EventSource
@@ -2896,7 +2897,13 @@ class Mechanism(
                     end="\r" if self.verbosity == 1 else "\n",
                 )
         self.checkpoint_on_step_started()
-        state4history = self.state4history
+        # The value is never used (it is computed again before being stored), so
+        # it is only computed when doing so could have an observable effect.
+        if not (
+            type(self).state4history is Mechanism.state4history
+            and _deepcopy_is_unobservable(self._current_state)
+        ):
+            _ = self.state4history
         rs, rt = random.random(), 2
 
         # end with a timeout if condition is met
