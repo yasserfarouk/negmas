@@ -1,8 +1,8 @@
 History
 =======
 
-Unreleased
-----------
+Release 0.18.0
+--------------
 
 **New:**
 
@@ -135,7 +135,23 @@ Unreleased
 * [preferences] On a large constrained space, extreme outcomes enumerated the
   whole space and the adaptive inverter picked presorting (which cannot
   discretize it); such spaces are now searched (``needs_search``).
-
+* [preferences] ``AdaptiveInverseUtilityFunction`` presorted (and so
+  enumerated) every non-additive ufun whatever the space's size. Above
+  ``max_presorting_outcomes`` it now uses ``SearchInverseUtilityFunction``.
+  ``extreme_outcomes`` searches any finite space larger than 1,000,000 outcomes
+  instead of enumerating it.
+* [preferences] An outcome with a ``-inf`` utility (infeasible, or violating a
+  ufun constraint) became the worst outcome, so ``minmax()`` returned ``-inf``
+  and normalization and inverters produced ``nan``/``inf``. Extreme outcomes now
+  skip non-finite utilities, and presorting puts such outcomes after its sorted
+  part, so no utility query returns them.
+* [outcomes] Sampling issues without replacement returned fewer outcomes than
+  asked (e.g. about 50 of 100) because duplicates were dropped instead of
+  replaced. Asking for at least every outcome of the space now returns all of
+  them, shuffled, at once.
+* [outcomes] Copying an issue (``copy``/``deepcopy``, including the deep copy of
+  each ufun before a negotiation) lost any attribute set on it after
+  construction.
 * [models] ``PeekingDiscreteAcceptanceModel`` (also used by
   ``UncertainOpponentModel(accesses_real_acceptance=True)``) called
   ``respond_(state=..., offer=...)``, which raised ``TypeError`` because
