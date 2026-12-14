@@ -81,20 +81,20 @@ Key outcome-space types are
 :class:`~negmas.outcomes.EnumerableCartesianOutcomeSpace` (all issues discrete, so
 it can be fully enumerated). Useful methods available on any outcome space:
 
-======================================  ====================================================
-Method                                  Purpose
-======================================  ====================================================
-``cardinality``                         Number of outcomes (``inf`` if infinite/continuous).
-``is_enumerable()`` / ``is_finite()``   Whether it can be enumerated / is finite.
-``is_discrete()``                       Whether it is countable (maybe infinite).
-``enumerate_or_sample(...)``            Enumerate if finite, else sample.
-``random_outcome()`` / ``sample(n)``    Draw random outcome(s).
-``is_valid(outcome)``                   Membership test.
-``to_discrete(levels)``                 Discretize continuous issues into ``levels`` steps.
+================================================  ====================================================
+Method                                            Purpose
+================================================  ====================================================
+``cardinality``                                   Number of outcomes (``inf`` if infinite/continuous).
+``is_enumerable()`` / ``is_finite()``             Whether it can be enumerated / is finite.
+``is_discrete()``                                 Whether it is countable (maybe infinite).
+``enumerate_or_sample(...)``                      Enumerate if finite, else sample.
+``random_outcome()`` / ``sample(n)``              Draw random outcome(s).
+``is_valid(outcome)``                             Membership test.
+``to_discrete(levels)``                           Discretize continuous issues into ``levels`` steps.
 ``to_largest_discrete(levels, max_cardinality)``  Discretize as finely as a cardinality budget allows.
-``to_single_issue(...)``                Flatten to one enumerated issue.
-``cardinality_if_discretized(levels)``  Size the discretized space *without* building it.
-======================================  ====================================================
+``to_single_issue(...)``                          Flatten to one enumerated issue.
+``cardinality_if_discretized(levels)``            Size the discretized space *without* building it.
+================================================  ====================================================
 
 Enumeration and sampling
 ------------------------

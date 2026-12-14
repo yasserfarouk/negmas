@@ -115,7 +115,7 @@ def do_test_genius_agent(
         # Get the negmas package directory and construct path to domain
         import negmas
 
-        base_folder = Path(negmas.__file__).parent.parent / domain
+        base_folder = Path(negmas.__file__).parent / domain
 
         # check that it can run without errors with two different ufuns
         for opponent_type in (ToughNegotiator, Atlas3):
