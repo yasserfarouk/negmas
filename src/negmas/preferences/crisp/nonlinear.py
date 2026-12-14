@@ -158,7 +158,7 @@ class NonLinearAggregationUtilityFunction(UtilityFunction):
                 else serialize(v, python_class_identifier=python_class_identifier)
                 for v in self.values
             ],
-            f=serialize(self.f),
+            f=serialize(self.f, python_class_identifier=python_class_identifier),
         )
 
     @classmethod

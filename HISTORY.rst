@@ -37,6 +37,10 @@ Unreleased
   ``ScipyDistribution`` was saved without its parameters; and saved scenarios
   shortened every negmas type to its bare name even when ``negmas`` does not
   export it (e.g. ``ScipyDistribution``).
+* [preferences] ``LinearUtilityFunction``/``AffineUtilityFunction`` (and the
+  function in ``NonLinearAggregationUtilityFunction``) ignored a custom
+  ``python_class_identifier`` for nested values, so serializing them with, e.g.,
+  ``python_class_identifier="type"`` produced data that could not be loaded.
 * [preferences] Random GLA/GPA ufuns with large non-numeric factors used
   ``hash()`` in a lambda, so their utilities changed in every Python process
   (string hashing is randomized) and could not be saved as data. They now use

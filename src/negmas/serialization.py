@@ -538,8 +538,9 @@ def deserialize(
 
     """
 
-    if safe_mode is None and not type_policy_is_set() and safe_mode_from_env(False):
-        safe_mode = True
+    if safe_mode is None and not type_policy_is_set():
+        # decide once at the top-level call; nested calls inherit the decision
+        safe_mode = safe_mode_from_env(False)
     if safe_mode is not None:
         with restrict_types((allowed_modules or ("negmas",)) if safe_mode else None):
             return deserialize(

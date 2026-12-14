@@ -3,8 +3,11 @@ from __future__ import annotations
 import random
 from statistics import median
 
+import numpy as np
+import pytest
 
 from negmas.common import PreferencesChangeType
+from negmas.helpers.rand import seed_all
 from negmas.negotiators.helpers import PolyAspiration
 from negmas.outcomes import make_issue, make_os
 from negmas.preferences.generators import generate_ufuns_for
@@ -19,6 +22,18 @@ from negmas.preferences.inv_ufun import (
     SamplingInverseUtilityFunction,
 )
 from negmas.sao import SAOMechanism, SAONegotiator, ResponseType
+
+
+@pytest.fixture(autouse=True)
+def _restore_global_seed_state():
+    """Seed everything for these tests without leaking it to later tests."""
+    import negmas.helpers.rand as m
+
+    saved = (m._seed, m._id_rng, random.getstate(), np.random.get_state())
+    yield
+    m._seed, m._id_rng = saved[0], saved[1]
+    random.setstate(saved[2])
+    np.random.set_state(saved[3])
 
 
 class _AspirationInverterNegotiator(SAONegotiator):
@@ -84,7 +99,7 @@ INVERTERS = [
 
 
 def _run_session(inv_cls, u1, u2, issues):
-    random.seed(20260716)
+    seed_all(20260716)
     session = SAOMechanism(issues=issues, n_steps=60)
     n1 = _AspirationInverterNegotiator(inv_cls, "boulware", name="B")
     n2 = _AspirationInverterNegotiator(inv_cls, "linear", name="L")
@@ -97,7 +112,7 @@ def _run_session(inv_cls, u1, u2, issues):
 def test_all_inverters_reach_reasonable_similar_outcomes():
     """Checks that all inverters produce sensible and broadly similar outcomes
     on the same generated scenario (without plotting)."""
-    random.seed(20260716)
+    seed_all(20260716)
     issues = [make_issue(5, name=f"i{k}") for k in range(5)]  # 3125 outcomes
     os = make_os(issues)
     u1, u2 = generate_ufuns_for(

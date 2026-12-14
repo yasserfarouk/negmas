@@ -346,6 +346,13 @@ class ScipyDistribution(Distribution):
         dist = getattr(stats, scipy_name, None)
         if dist is None:
             raise ValueError(f"Unknown distribution {type}")
+        from negmas.helpers.types import UnsafeTypeError, allowed_type_modules
+
+        if allowed_type_modules() is not None and not isinstance(
+            dist, (stats.rv_continuous, stats.rv_discrete)
+        ):
+            # data may only pick a distribution family, not any scipy.stats object
+            raise UnsafeTypeError(f"{type!r} is not a scipy.stats distribution")
         if "loc" not in kwargs.keys():
             kwargs["loc"] = 0.0
         if "scale" not in kwargs.keys():

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pickle
 import shutil
 import subprocess
+import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -25,6 +26,11 @@ from negmas.serialization import (
     deserialize,
     restrict_types,
 )
+
+
+def _touch(marker: Path) -> list[str]:
+    """A command that creates ``marker``, on every OS (no shell needed)."""
+    return [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
 
 
 @pytest.fixture(autouse=True)
@@ -76,9 +82,7 @@ def test_safe_scenario_loading_refuses_code_in_type(scenario, tmp_path):
     """The proof of concept from the report: a nested node naming Popen."""
     marker = tmp_path / "poc.txt"
     evil = _tamper(
-        scenario,
-        tmp_path,
-        {"type": "subprocess.Popen", "args": f"id > {marker}", "shell": True},
+        scenario, tmp_path, {"type": "subprocess.Popen", "args": _touch(marker)}
     )
     with pytest.raises(UnsafeTypeError, match="subprocess.Popen"):
         Scenario.load(evil)
@@ -88,9 +92,7 @@ def test_safe_scenario_loading_refuses_code_in_type(scenario, tmp_path):
 def test_safe_scenario_loading_unsafe_mode_keeps_old_behaviour(scenario, tmp_path):
     marker = tmp_path / "poc.txt"
     evil = _tamper(
-        scenario,
-        tmp_path,
-        {"type": "subprocess.Popen", "args": f"touch {marker}", "shell": True},
+        scenario, tmp_path, {"type": "subprocess.Popen", "args": _touch(marker)}
     )
     with pytest.raises(TypeError):
         Scenario.load(evil, safe_mode=False)
@@ -99,9 +101,7 @@ def test_safe_scenario_loading_unsafe_mode_keeps_old_behaviour(scenario, tmp_pat
 
 def test_safe_scenario_loading_refuses_pickled_code(scenario, tmp_path):
     marker = tmp_path / "poc.txt"
-    payload = LAMBDA_START + cloudpickle.dumps(
-        partial(subprocess.run, f"touch {marker}", shell=True)
-    )
+    payload = LAMBDA_START + cloudpickle.dumps(partial(subprocess.run, _touch(marker)))
     evil = _tamper(scenario, tmp_path, payload)  # dumped as a !!binary value
     with pytest.raises(UnsafeTypeError):
         Scenario.load(evil)
@@ -215,9 +215,7 @@ def test_safe_scenario_loading_env_off_restores_old_loader(
 ):
     marker = tmp_path / "poc.txt"
     evil = _tamper(
-        scenario,
-        tmp_path,
-        {"type": "subprocess.Popen", "args": f"touch {marker}", "shell": True},
+        scenario, tmp_path, {"type": "subprocess.Popen", "args": _touch(marker)}
     )
     monkeypatch.setenv("NEGMAS_SAFE_MODE", "0")
     with pytest.raises(TypeError):
@@ -277,3 +275,11 @@ def test_safe_scenario_loading_negmas_private_classes_load():
             get_class("negmas.preferences.list_value_fun._SumOfRecordFactors")
             is _SumOfRecordFactors
         )
+
+
+def test_safe_scenario_loading_distribution_family_must_be_a_distribution():
+    d = {"type": "negmas.helpers.prob.ScipyDistribution", "family": "describe"}
+    with pytest.raises(UnsafeTypeError):
+        deserialize(d, python_class_identifier="type", safe_mode=True)
+    ok = {"type": "negmas.helpers.prob.ScipyDistribution", "family": "expon"}
+    assert deserialize(ok, python_class_identifier="type", safe_mode=True).loc == 0.0

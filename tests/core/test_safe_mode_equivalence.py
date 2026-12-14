@@ -13,6 +13,7 @@ import copy
 import inspect
 import math
 import random
+import zlib
 from functools import partial
 
 import pytest
@@ -122,7 +123,7 @@ def _random_cases():
     for cls in _ufun_classes():
         for sname, os_ in SPACES.items():
             for extra in ({}, {"normalized": False}):
-                random.seed(hash((cls.__name__, sname, str(extra))) % 10_000)
+                random.seed(zlib.crc32(f"{cls.__name__}-{sname}-{extra}".encode()))
                 u = _try_random(cls, os_, **extra)
                 if u is None:
                     continue
@@ -147,7 +148,7 @@ def _explicit_value_fun_cases():
         "sin": SinFun(1.0),
         "cos": CosFun(1.0),
         "triangular": TriangularFun(0.0, 2.0, 4.0),
-        "table": TableFun({i: i / 10 for i in range(5)}),
+        "table": TableFun({i: i / 10 for i in range(2, 8)}),
         # what LinearAdditiveUtilityFunction.random pickles: a partial of a
         # negmas function, allowed in safe mode
         "negmas-partial": LambdaFun(
@@ -282,6 +283,8 @@ def _compare(load, os_):
     safe = _run(lambda: _fingerprint(load(True), os_))
     assert safe[0] != "unsafe", f"safe mode refused benign data: {safe[1]}"
     assert safe == unsafe
+    # both modes failing the same way would hide a broken case: require success
+    assert unsafe[0] == "ok", f"the case does not load at all: {unsafe}"
     return unsafe
 
 
@@ -340,3 +343,45 @@ def test_safe_mode_equivalence_outcome_spaces():
             copy.deepcopy(d), python_class_identifier=ID, safe_mode=False
         )
         assert safe == unsafe == os_, name
+
+
+@pytest.mark.parametrize("safe", [True, False])
+def test_safe_mode_equivalence_old_mapping_form_still_loads(safe):
+    """Data in the old form (a ``mapping`` dict keyed by outcomes) still loads."""
+    from negmas.helpers.prob import ScipyDistribution
+    from negmas.preferences.value_fun import TableMultiFun
+
+    os_ = SPACES["ints"]
+    outcomes = list(os_.enumerate())
+    table = {o: float(sum(o)) for o in outcomes}
+    olds = [
+        (
+            {
+                "type": "negmas.preferences.crisp.mapping.MappingUtilityFunction",
+                "mapping": dict(table),
+                "outcome_space": os_,
+            },
+            lambda x, o: x(o) == table[o],
+        ),
+        (
+            {
+                "type": "negmas.preferences.prob.mapping.ProbMappingUtilityFunction",
+                "mapping": {
+                    o: ScipyDistribution("uniform", loc=v, scale=1.0)
+                    for o, v in table.items()
+                },
+                "outcome_space": os_,
+            },
+            lambda x, o: x(o).loc == table[o],
+        ),
+        (
+            {
+                "type": "negmas.preferences.value_fun.TableMultiFun",
+                "mapping": dict(table),
+            },
+            lambda x, o: isinstance(x, TableMultiFun) and x(o) == table[o],
+        ),
+    ]
+    for d, check in olds:
+        x = deserialize(d, python_class_identifier=ID, safe_mode=safe)
+        assert all(check(x, o) for o in outcomes), d["type"]
