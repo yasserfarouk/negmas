@@ -547,6 +547,8 @@ class SAOMechanism(
         finally:
             times[negotiator.id] += time.perf_counter() - strt
         outcome, data = extract_outcome(offer), extract_data(offer)
+        if isinstance(outcome, list):
+            outcome = tuple(outcome)
         if (
             self.check_offers
             and outcome is not None
@@ -744,6 +746,11 @@ class SAOMechanism(
         if response and isinstance(response.outcome, ExtendedOutcome):
             response = SAOResponse(
                 response.response, response.outcome.outcome, response.outcome.data
+            )
+        if response and isinstance(response.outcome, list):
+            # offers are hashed (kept in sets), so a list outcome must be a tuple
+            response = SAOResponse(
+                response.response, tuple(response.outcome), response.data
             )
         if self.check_offers and response is not None and response.outcome is not None:
             if not self.outcome_space.is_valid(response.outcome):

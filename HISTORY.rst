@@ -1,6 +1,16 @@
 History
 =======
 
+Unreleased
+----------
+
+**Fixed:**
+
+* [sao, gb] An offer given as a list (instead of a tuple) no longer crashes the
+  mechanism with ``TypeError: unhashable type: 'list'`` now that offers are kept
+  in sets. SAO and GB mechanisms turn a list outcome in a negotiator's response
+  (including a re-asked offer or an action passed to ``step``) into a tuple.
+
 Release 0.18.0
 --------------
 

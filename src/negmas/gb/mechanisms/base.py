@@ -178,8 +178,17 @@ class BaseGBMechanism(
         As in SAO: with ``check_offers``, an offer outside the outcome space becomes
         ``None``; if ``enforce_issue_types`` is also set, an offer whose values have
         the wrong types is cast (with ``cast_offers``) or else becomes ``None``.
+        A list outcome always becomes a tuple, as offers must be hashable.
         """
         outcome = extract_outcome(offer)
+        if isinstance(outcome, list):
+            # offers are hashed (kept in sets), so a list outcome must be a tuple
+            outcome = tuple(outcome)
+            offer = (
+                evolve(offer, outcome=outcome)
+                if isinstance(offer, ExtendedOutcome)
+                else outcome
+            )
         if not self._check_offers or outcome is None:
             return offer
         if not self.outcome_space.is_valid(outcome):
