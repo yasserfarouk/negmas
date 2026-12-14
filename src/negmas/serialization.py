@@ -5,6 +5,8 @@ Implements serialization to and from strings and secondary storage.
 
 from __future__ import annotations
 import importlib
+import io
+import pickle
 import types
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -25,6 +27,13 @@ from .helpers import (
     is_not_lambda_nor_partial_function,
 )
 from .helpers.inout import dump, load
+from .helpers.types import (
+    UnsafeTypeError,
+    allowed_type_modules,
+    restrict_types,
+    safe_mode_from_env,
+    type_policy_is_set,
+)
 
 __all__ = [
     "serialize",
@@ -33,7 +42,52 @@ __all__ = [
     "load",
     "to_flat_dict",
     "PYTHON_CLASS_IDENTIFIER",
+    "SCENARIO_TYPE_MODULES",
+    "restrict_types",
+    "UnsafeTypeError",
+    "SAFE_PICKLE_GLOBALS",
+    "needs_mapping_items",
+    "mapping_to_items",
+    "items_to_mapping",
 ]
+
+SCENARIO_TYPE_MODULES: tuple[str, ...] = (
+    "negmas.outcomes",
+    "negmas.preferences",
+    "negmas.helpers.prob",
+)
+"""Packages whose classes an untrusted scenario file may name (see
+`negmas.inout.Scenario.load`)."""
+
+SAFE_PICKLE_GLOBALS: frozenset[str] = frozenset(
+    {
+        "functools.partial",
+        "negmas.preferences.crisp.linear._rand_mapping",
+        "negmas.preferences.crisp.linear._rand_mapping_normalized",
+        "negmas.preferences.crisp.pa._rand_mapping",
+        "negmas.preferences.crisp.pa._rand_mapping_normalized",
+    }
+)
+"""The only globals a pickled value may reference while types are restricted
+(see `restrict_types`). These are what negmas itself pickles when saving random
+linear utility functions; any other pickled value (e.g. a lambda) is refused."""
+
+
+class _RestrictedUnpickler(pickle.Unpickler):
+    def find_class(self, module: str, name: str) -> Any:
+        if f"{module}.{name}" in SAFE_PICKLE_GLOBALS:
+            return super().find_class(module, name)
+        raise UnsafeTypeError(
+            f"Refusing to unpickle {module}.{name} while types are restricted. "
+            "Load it with safe_mode=False only if you trust it."
+        )
+
+
+def _unpickle(data: bytes) -> Any:
+    if allowed_type_modules() is None:
+        return cloudpickle.loads(data)
+    return _RestrictedUnpickler(io.BytesIO(data)).load()
+
 
 PYTHON_CLASS_IDENTIFIER = "__python_class__"
 PATH_START = "__PATH__:"
@@ -43,6 +97,48 @@ FUNCTION_START = b"__FUNCTION_START__:"
 CLOUDPICKLE_START = b"__CLOUDPICKLE_START__:"
 SPECIAL_FIELDS = ("_NamedObject__uuid", "_NamedObject__name")
 SPECIAL_FIELDS_SHORT_NAMES = ("id", "name")
+
+
+def needs_mapping_items(mapping: Any) -> bool:
+    """Whether ``mapping`` has keys (e.g. outcomes) that YAML/JSON cannot store."""
+    return isinstance(mapping, dict) and not all(
+        isinstance(k, (str, int, float, bool)) for k in mapping
+    )
+
+
+def _tuples(x: Any) -> Any:
+    return tuple(_tuples(_) for _ in x) if isinstance(x, list) else x
+
+
+def _lists(x: Any) -> Any:
+    return [_lists(_) for _ in x] if isinstance(x, tuple) else x
+
+
+def mapping_to_items(
+    mapping: dict, python_class_identifier: str = PYTHON_CLASS_IDENTIFIER
+) -> list[list]:
+    """Stores a mapping as ``[key, value]`` pairs (tuple keys become lists).
+
+    Use it for mappings whose keys are outcomes: YAML and JSON cannot use tuples
+    as keys. `items_to_mapping` reverses it.
+    """
+    return [
+        [
+            serialize(_lists(k), python_class_identifier=python_class_identifier),
+            serialize(v, python_class_identifier=python_class_identifier),
+        ]
+        for k, v in mapping.items()
+    ]
+
+
+def items_to_mapping(
+    items: list, python_class_identifier: str = PYTHON_CLASS_IDENTIFIER
+) -> dict:
+    """Rebuilds a mapping stored by `mapping_to_items` (lists become tuples)."""
+    return {
+        _tuples(k): deserialize(v, python_class_identifier=python_class_identifier)
+        for k, v in items
+    }
 
 
 def serialize(
@@ -407,6 +503,8 @@ def deserialize(
     extra_modules: tuple[str, ...] = tuple(),
     type_name_adapter: Callable[[str], str] | None = None,
     path_adapter: Callable[[str], str] | None = None,
+    safe_mode: bool | None = None,
+    allowed_modules: tuple[str, ...] | None = None,
 ):
     """Decodes a dict/object coming from `serialize`
 
@@ -419,6 +517,14 @@ def deserialize(
         fallback_class_name: If given, it is used as the fall-back type if ``PYTHON_CLASS_IDENTIFIER`` is not in the dict.
         ignored_keys: Keys to ignore
         deep_ignore: if given, ignored keys are ignored in all components recusrively when deep is specified
+        safe_mode: If True, ``d`` is treated as untrusted: types may only be
+            classes from ``allowed_modules`` and pickled values may only use
+            `SAFE_PICKLE_GLOBALS` (`UnsafeTypeError` otherwise). If False, anything
+            is loaded (the old behaviour; only for data you trust). If None
+            (default), an enclosing `restrict_types` block decides, else the
+            ``NEGMAS_SAFE_MODE`` environment variable (off when not set).
+        allowed_modules: Packages whose classes may be loaded in safe mode
+            (default: ``("negmas",)``).
 
     Remarks:
 
@@ -431,6 +537,31 @@ def deserialize(
 
 
     """
+
+    if safe_mode is None and not type_policy_is_set() and safe_mode_from_env(False):
+        safe_mode = True
+    if safe_mode is not None:
+        with restrict_types((allowed_modules or ("negmas",)) if safe_mode else None):
+            return deserialize(
+                d,
+                deep=deep,
+                remove_type_field=remove_type_field,
+                keep_private=keep_private,
+                fallback_class_name=fallback_class_name,
+                base_module=base_module,
+                deep_ignore=deep_ignore,
+                ignored_keys=ignored_keys,
+                python_class_identifier=python_class_identifier,
+                type_marker=type_marker,
+                path_marker=path_marker,
+                lambda_marker=lambda_marker,
+                function_marker=function_marker,
+                cloudpickle_marker=cloudpickle_marker,
+                extra_paths=extra_paths,
+                extra_modules=extra_modules,
+                type_name_adapter=type_name_adapter,
+                path_adapter=path_adapter,
+            )
 
     def do_nothing(x):
         """Do nothing.
@@ -492,12 +623,17 @@ def deserialize(
             try:
                 python_class = get_class(type_name_adapter(python_class_name))
             except Exception as e:
-                if base_module:
+                if not base_module:
+                    raise e
+                try:
                     python_class = get_class(
                         type_name_adapter(f"{base_module}.{python_class_name}")
                     )
-                else:
-                    raise e
+                except Exception as e2:
+                    # report the name as written when it was refused as unsafe
+                    if isinstance(e, UnsafeTypeError):
+                        raise e from None
+                    raise e2
             # we resolve sub-objects first from the dict if deep is specified before calling deserialize on the class
             if deep:
                 d = {
@@ -539,11 +675,11 @@ def deserialize(
         return d
     if isinstance(d, bytes):
         if d.startswith(lambda_marker):
-            return cloudpickle.loads(d[len(lambda_marker) :])
+            return _unpickle(d[len(lambda_marker) :])
         if d.startswith(function_marker):
-            return cloudpickle.loads(d[len(function_marker) :])
+            return _unpickle(d[len(function_marker) :])
         if d.startswith(cloudpickle_marker):
-            return cloudpickle.loads(d[len(cloudpickle_marker) :])
+            return _unpickle(d[len(cloudpickle_marker) :])
         # if d.startswith(JSON_START):
         #     return json.loads(d[JSON_START:])
         return d

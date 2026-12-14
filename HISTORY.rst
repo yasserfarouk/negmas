@@ -4,6 +4,23 @@ History
 Unreleased
 ----------
 
+**Security:**
+
+* [inout, serialization] Loading a scenario can no longer run code from its
+  files (#122, reported by Dilanka Kaushal Hewage, r3vpwnx). ``Scenario.load``,
+  ``Scenario.from_yaml_folder`` and ``Scenario.from_yaml_files`` take
+  ``safe_mode`` (default: the ``NEGMAS_SAFE_MODE`` environment variable, on when
+  it is not set). In safe mode a ``type`` may only name a class from
+  ``negmas.outcomes``, ``negmas.preferences`` or ``negmas.helpers.prob``
+  (``SCENARIO_TYPE_MODULES``; extend with ``allowed_modules=``), and pickled
+  values may only rebuild the functions negmas itself pickles for random linear
+  ufuns (``SAFE_PICKLE_GLOBALS``); anything else raises ``UnsafeTypeError``.
+  ``safe_mode=False`` (or ``NEGMAS_SAFE_MODE=0``) gives the old behaviour, e.g.
+  for your own scenarios whose ufuns hold lambdas. ``deserialize`` gains the
+  same ``safe_mode``/``allowed_modules`` arguments but stays unrestricted by
+  default (``NEGMAS_SAFE_MODE=1`` turns it on), and ``restrict_types`` applies
+  the restriction to a ``with`` block.
+
 **Fixed:**
 
 * [situated] Contracts are signed, reported to agents (``on_contracts_finalized``)
@@ -11,6 +28,21 @@ Unreleased
   so their order changed with ``PYTHONHASHSEED`` even in a seeded world; they now
   use the new insertion-ordered ``InsertionOrderedSet``
   (``negmas.helpers.types``).
+* [preferences, inout] Scenarios that could not be saved or loaded back:
+  ``ComplexNonlinearUtilityFunction.to_dict`` dropped its type, reserved value,
+  name and outcome space (saving such a scenario failed); mappings keyed by
+  outcomes (``MappingUtilityFunction``, ``ProbMappingUtilityFunction``,
+  ``TableMultiFun``) were written with tuple keys that YAML/JSON cannot read
+  back (now stored as ``mapping_items`` pairs; the old form still loads);
+  ``ScipyDistribution`` was saved without its parameters; and saved scenarios
+  shortened every negmas type to its bare name even when ``negmas`` does not
+  export it (e.g. ``ScipyDistribution``).
+* [preferences] Random GLA/GPA ufuns with large non-numeric factors used
+  ``hash()`` in a lambda, so their utilities changed in every Python process
+  (string hashing is randomized) and could not be saved as data. They now use
+  the new serializable ``ValueHashMultiFun`` (same values for numbers, a stable
+  CRC32 for other values). Random ``ComplexNonlinearUtilityFunction``\ s use the
+  new ``WeightedSum`` instead of a lambda (same values).
 * [sao, gb] An offer given as a list (instead of a tuple) no longer crashes the
   mechanism with ``TypeError: unhashable type: 'list'`` now that offers are kept
   in sets. SAO and GB mechanisms turn a list outcome in a negotiator's response

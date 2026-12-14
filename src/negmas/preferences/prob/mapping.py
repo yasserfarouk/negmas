@@ -14,7 +14,14 @@ from negmas.helpers import get_full_type_name
 from negmas.helpers.prob import ScipyDistribution
 from negmas.outcomes import Issue, Outcome
 from negmas.outcomes.protocols import OutcomeSpace
-from negmas.serialization import PYTHON_CLASS_IDENTIFIER, deserialize, serialize
+from negmas.serialization import (
+    PYTHON_CLASS_IDENTIFIER,
+    deserialize,
+    items_to_mapping,
+    mapping_to_items,
+    needs_mapping_items,
+    serialize,
+)
 
 from ..base import OutcomeUtilityMapping
 from ..prob_ufun import ProbUtilityFunction
@@ -65,6 +72,13 @@ class ProbMappingUtilityFunction(ProbUtilityFunction):
         """
         d = {python_class_identifier: get_full_type_name(type(self))}
         d.update(super().to_dict(python_class_identifier=python_class_identifier))
+        if needs_mapping_items(self.mapping):
+            # outcomes (tuples) cannot be YAML/JSON keys: store a list of pairs
+            return dict(
+                **d,
+                mapping_items=mapping_to_items(self.mapping, python_class_identifier),
+                default=self.default,
+            )
         return dict(
             **d,
             mapping=serialize(
@@ -82,9 +96,13 @@ class ProbMappingUtilityFunction(ProbUtilityFunction):
             python_class_identifier: Python class identifier.
         """
         d.pop(python_class_identifier, None)
-        d["mapping"] = deserialize(
-            d["mapping"], python_class_identifier=python_class_identifier
-        )
+        items = d.pop("mapping_items", None)
+        if items is not None:
+            d["mapping"] = items_to_mapping(items, python_class_identifier)
+        else:
+            d["mapping"] = deserialize(
+                d["mapping"], python_class_identifier=python_class_identifier
+            )
         return cls(**d)
 
     def eval(self, offer: Outcome | None) -> Distribution | float | None:

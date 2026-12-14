@@ -354,6 +354,27 @@ class ScipyDistribution(Distribution):
         self._dist = dist(**kwargs)
         self._type = canonical
 
+    def to_dict(self, python_class_identifier: str = "__python_class__") -> dict:
+        """Serializes as the distribution family and its ``scipy`` parameters.
+
+        The family is stored under ``family`` (not ``type``, which scenario files
+        use for the class name).
+        """
+        d = {
+            python_class_identifier: f"{type(self).__module__}.{type(self).__name__}",
+            "family": self._type,
+        }
+        for k, v in self._dist.kwds.items():
+            d[k] = v.item() if isinstance(v, np.generic) else v
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict, python_class_identifier: str = "__python_class__"):
+        """Rebuilds a distribution saved by `to_dict`."""
+        d = dict(d)
+        d.pop(python_class_identifier, None)
+        return cls(d.pop("family"), **d)
+
     def __copy__(self):
         """Create a shallow copy of this distribution."""
         cls = self.__class__

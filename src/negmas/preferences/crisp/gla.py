@@ -20,6 +20,7 @@ from ..value_fun import (
     BaseMultiFun,
     LambdaFun,
     LambdaMultiFun,
+    ValueHashMultiFun,
     TableFun,
     TableMultiFun,
 )
@@ -547,21 +548,11 @@ class GLAUtilityFunction(UtilityFunction):
                             func = TableMultiFun(mapping=mapping)
                         else:
                             # Fall back to lambda
-                            func = LambdaMultiFun(
-                                f=lambda x: sum(hash(v) % 100 for v in x) / 100.0
-                            )
+                            func = ValueHashMultiFun(modulus=100, divisor=100.0)
                     else:
                         # Use a simple lambda
-                        func = LambdaMultiFun(
-                            f=lambda x: (
-                                sum(
-                                    float(v)
-                                    if isinstance(v, (int, float))
-                                    else hash(v) % 10
-                                    for v in x
-                                )
-                                / len(x)
-                            )
+                        func = ValueHashMultiFun(
+                            modulus=10, numeric_as_is=True, mean=True
                         )
 
             factors.append((selected_indices, func))

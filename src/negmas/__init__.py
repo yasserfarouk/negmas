@@ -427,7 +427,7 @@ _EXPORT_TO_MODULE = {
     # st (2 exports)
     "HillClimbingSTMechanism": "st",
     "VetoSTMechanism": "st",
-    # preferences (116 exports - Value overrides common)
+    # preferences (118 exports - Value overrides common)
     "AffineFun": "preferences",
     "AffineMultiFun": "preferences",
     "AffineUtilityFunction": "preferences",
@@ -465,6 +465,7 @@ _EXPORT_TO_MODULE = {
     "InverseUFun": "preferences",
     "LambdaFun": "preferences",
     "LambdaMultiFun": "preferences",
+    "ValueHashMultiFun": "preferences",
     "LinDiscountedUFun": "preferences",
     "LinearAdditiveUtilityFunction": "preferences",
     "ListAggregationFun": "preferences",
@@ -551,6 +552,7 @@ _EXPORT_TO_MODULE = {
     "UtilityValue": "preferences",
     "Value": "preferences",
     "VolatileUFunMixin": "preferences",
+    "WeightedSum": "preferences",
     "WeightedUtilityFunction": "preferences",
     "XmlSerializableUFun": "preferences",
     "calc_outcome_distances": "preferences",
@@ -1023,6 +1025,7 @@ __all__ = [
     "InverseUFun",
     "LambdaFun",
     "LambdaMultiFun",
+    "ValueHashMultiFun",
     "LinDiscountedUFun",
     "LinearAdditiveUtilityFunction",
     "ListAggregationFun",
@@ -1109,6 +1112,7 @@ __all__ = [
     "UtilityValue",
     "Value",
     "VolatileUFunMixin",
+    "WeightedSum",
     "WeightedUtilityFunction",
     "XmlSerializableUFun",
     "calc_outcome_distances",

@@ -6,6 +6,8 @@ import functools
 import random
 from typing import Any, Callable, Iterable
 
+from attrs import define, field
+
 from negmas.helpers.rand import seedable
 from negmas.helpers import get_full_type_name
 from negmas.helpers.numeric import get_one_int, make_range
@@ -17,7 +19,21 @@ from .base_ufun import BaseUtilityFunction
 from .crisp.linear import LinearAdditiveUtilityFunction
 from .stability import STABLE_DIFF_RATIOS, STABLE_ORDERING, STATIONARY, Stability
 
-__all__ = ["WeightedUtilityFunction", "ComplexNonlinearUtilityFunction"]
+__all__ = ["WeightedUtilityFunction", "ComplexNonlinearUtilityFunction", "WeightedSum"]
+
+
+@define(frozen=True)
+class WeightedSum:
+    """Combines utility values as ``sum(w * v)``.
+
+    A serializable combination function for `ComplexNonlinearUtilityFunction`
+    (unlike a lambda, it is saved as data and loads in safe mode).
+    """
+
+    weights: tuple[float, ...] = field(converter=tuple)
+
+    def __call__(self, vals: Iterable[Value]) -> Value:
+        return sum(v * w for w, v in zip(self.weights, vals))  # type: ignore
 
 
 def _and_stability(ufuns: Iterable[BaseUtilityFunction]) -> Stability:
@@ -317,7 +333,7 @@ class ComplexNonlinearUtilityFunction(BaseUtilityFunction):
         return ComplexNonlinearUtilityFunction(
             reserved_value=reserved_value,
             ufuns=ufuns,
-            combination_function=lambda vals: sum(v * w for w, v in zip(weights, vals)),  # type: ignore
+            combination_function=WeightedSum(weights),
             outcome_space=outcome_space,
             **kwargs,
         )
@@ -336,6 +352,7 @@ class ComplexNonlinearUtilityFunction(BaseUtilityFunction):
         d = {python_class_identifier: get_full_type_name(type(self))}
         d.update(super().to_dict(python_class_identifier=python_class_identifier))
         return dict(
+            **d,
             ufuns=serialize(
                 self.ufuns, python_class_identifier=python_class_identifier
             ),

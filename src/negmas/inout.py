@@ -38,7 +38,14 @@ from negmas.preferences.ops import (
     pareto_frontier_convex_hull,
 )
 from negmas.sao.mechanism import SAOMechanism
-from negmas.serialization import PYTHON_CLASS_IDENTIFIER, deserialize, serialize
+from negmas.serialization import (
+    PYTHON_CLASS_IDENTIFIER,
+    SCENARIO_TYPE_MODULES,
+    deserialize,
+    restrict_types,
+    serialize,
+)
+from negmas.helpers.types import safe_mode_from_env
 
 from .mechanisms import Mechanism
 from .negotiators import Negotiator
@@ -103,6 +110,24 @@ def scenario_size(self: Scenario):
         if n is not None and not math.isinf(n):
             size = size * n
     return size
+
+
+def _short_negmas_type_name(full_name: str) -> str:
+    """The bare class name when ``negmas.<name>`` is that class, else ``full_name``.
+
+    Saved scenarios use bare names for classes the ``negmas`` package exports;
+    any other negmas class keeps its full name so it can be loaded back.
+    """
+    import negmas
+
+    short = full_name.split(".")[-1]
+    try:
+        obj = getattr(negmas, short)
+    except AttributeError:
+        return full_name
+    if f"{getattr(obj, '__module__', '')}.{getattr(obj, '__name__', '')}" == full_name:
+        return short
+    return full_name
 
 
 @define
@@ -1787,7 +1812,9 @@ class Scenario:
             if adjust_name and "name" in d:
                 d["name"] = get_name(d["name"], default_name)
             if d.get(PYTHON_CLASS_IDENTIFIER, "").startswith("negmas."):
-                d[PYTHON_CLASS_IDENTIFIER] = d[PYTHON_CLASS_IDENTIFIER].split(".")[-1]
+                d[PYTHON_CLASS_IDENTIFIER] = _short_negmas_type_name(
+                    d[PYTHON_CLASS_IDENTIFIER]
+                )
             for old, new in rename.items():
                 if old in d.keys():
                     d[new] = d[old]
@@ -2315,6 +2342,8 @@ class Scenario:
         load_stats=True,
         load_info=True,
         load_cached_inverse: bool = False,
+        safe_mode: bool | None = None,
+        allowed_modules: tuple[str, ...] = SCENARIO_TYPE_MODULES,
         **kwargs,
     ) -> Scenario | None:
         """
@@ -2331,6 +2360,18 @@ class Scenario:
                 loading is automatic, but only ever finds something when the
                 scenario was explicitly saved with ``dumpas(..., save_inverse=True)``.
                 The cache is still fully re-validated before use.
+            safe_mode: If True, the YAML files are treated as untrusted: they may
+                only name classes from ``allowed_modules`` and may not contain
+                pickled objects other than those negmas itself writes
+                (`UnsafeTypeError` otherwise). If False, anything is loaded (the
+                old behaviour) - use it for files you wrote yourself, e.g.
+                scenarios whose ufuns hold lambdas; a malicious file can then run
+                code. If None (default), the ``NEGMAS_SAFE_MODE`` environment
+                variable decides, and safe mode is on when it is not set.
+            allowed_modules: Packages whose classes the YAML files may name in
+                safe mode (default `SCENARIO_TYPE_MODULES`). Add your own
+                package if your scenarios use its outcome spaces or ufuns.
+                Only used for YAML scenarios.
         """
         for finder, loader in (
             (find_domain_and_utility_files_yaml, cls.from_yaml_folder),
@@ -2340,10 +2381,16 @@ class Scenario:
             domain, _ = finder(folder)
             if domain is None:
                 continue
+            extra = (
+                dict(safe_mode=safe_mode, allowed_modules=allowed_modules)
+                if loader == cls.from_yaml_folder
+                else dict()
+            )
             s = loader(
                 folder,
                 safe_parsing=safe_parsing,
                 ignore_discount=ignore_discount,
+                **extra,
                 **kwargs,
             )
             if s is not None and load_info:
@@ -2501,6 +2548,8 @@ class Scenario:
         ignore_reserved=False,
         safe_parsing=True,
         load_cached_inverse: bool = False,
+        safe_mode: bool | None = None,
+        allowed_modules: tuple[str, ...] = SCENARIO_TYPE_MODULES,
     ) -> Scenario | None:
         """Loads a scenario from a folder containing YAML files.
 
@@ -2509,6 +2558,17 @@ class Scenario:
             ignore_discount: If True, ignore time-based discounting.
             ignore_reserved: If True, set reserved values to -inf.
             safe_parsing: Unused; YAML parsing is always safe.
+            safe_mode: If True, the YAML files are treated as untrusted: they may
+                only name classes from ``allowed_modules`` and may not contain
+                pickled objects other than those negmas itself writes
+                (`UnsafeTypeError` otherwise). If False, anything is loaded (the
+                old behaviour) - use it for files you wrote yourself, e.g.
+                scenarios whose ufuns hold lambdas; a malicious file can then run
+                code. If None (default), the ``NEGMAS_SAFE_MODE`` environment
+                variable decides, and safe mode is on when it is not set.
+            allowed_modules: Packages whose classes the YAML files may name in
+                safe mode (default `SCENARIO_TYPE_MODULES`). Add your own
+                package if your scenarios use its outcome spaces or ufuns.
 
         Returns:
             The loaded Scenario, or None if loading fails.
@@ -2523,6 +2583,8 @@ class Scenario:
             ignore_reserved=ignore_reserved,
             safe_parsing=safe_parsing,
             name=Path(path).name,  # Use folder name as scenario name
+            safe_mode=safe_mode,
+            allowed_modules=allowed_modules,
         )
         if not s:
             return s
@@ -2543,6 +2605,8 @@ class Scenario:
         python_class_identifier="type",
         name: str | None = None,
         load_cached_inverse: bool = False,
+        safe_mode: bool | None = None,
+        allowed_modules: tuple[str, ...] = SCENARIO_TYPE_MODULES,
     ) -> Scenario | None:
         """Loads a scenario from specific YAML file paths.
 
@@ -2555,12 +2619,48 @@ class Scenario:
             safe_parsing: Unused; YAML parsing is always safe.
             python_class_identifier: Key used to identify the Python class type in YAML.
             name: Optional name for the scenario. If None, uses name from YAML or domain file stem.
+            safe_mode: If True, the YAML files are treated as untrusted: they may
+                only name classes from ``allowed_modules`` and may not contain
+                pickled objects other than those negmas itself writes
+                (`UnsafeTypeError` otherwise). If False, anything is loaded (the
+                old behaviour) - use it for files you wrote yourself, e.g.
+                scenarios whose ufuns hold lambdas; a malicious file can then run
+                code. If None (default), the ``NEGMAS_SAFE_MODE`` environment
+                variable decides, and safe mode is on when it is not set.
+            allowed_modules: Packages whose classes the YAML files may name in
+                safe mode (default `SCENARIO_TYPE_MODULES`). Add your own
+                package if your scenarios use its outcome spaces or ufuns.
 
         Returns:
             The loaded Scenario, or None if loading fails.
         """
         _ = safe_parsing  # yaml parsing is always safe
+        if safe_mode is None:
+            safe_mode = safe_mode_from_env(True)
+        with restrict_types(allowed_modules if safe_mode else None):
+            return cls._from_yaml_files(
+                domain=domain,
+                ufuns=ufuns,
+                info=info,
+                ignore_discount=ignore_discount,
+                ignore_reserved=ignore_reserved,
+                python_class_identifier=python_class_identifier,
+                name=name,
+                load_cached_inverse=load_cached_inverse,
+            )
 
+    @classmethod
+    def _from_yaml_files(
+        cls,
+        domain: PathLike,
+        ufuns: Iterable[PathLike],
+        info: PathLike | None,
+        ignore_discount: bool,
+        ignore_reserved: bool,
+        python_class_identifier: str,
+        name: str | None,
+        load_cached_inverse: bool,
+    ) -> Scenario | None:
         def adjust_type(d: dict, base: str = "negmas", domain=None) -> dict:
             """Ensures type fields have full module paths and sets outcome space."""
             if "." not in d["type"]:

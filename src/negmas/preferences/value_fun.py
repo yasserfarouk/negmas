@@ -85,7 +85,14 @@ from negmas.helpers.misc import (
 from negmas.helpers.types import get_full_type_name, is_lambda_function
 from negmas.outcomes.base_issue import Issue
 from negmas.outcomes.contiguous_issue import ContiguousIssue
-from negmas.serialization import PYTHON_CLASS_IDENTIFIER, deserialize, serialize
+from negmas.serialization import (
+    PYTHON_CLASS_IDENTIFIER,
+    deserialize,
+    items_to_mapping,
+    mapping_to_items,
+    needs_mapping_items,
+    serialize,
+)
 
 MAX_CARINALITY = 10_000_000_000
 # Number of samples used to approximate minmax() for value functions that combine
@@ -138,6 +145,7 @@ __all__ = [
     "AffineMultiFun",
     "LinearMultiFun",
     "LambdaMultiFun",
+    "ValueHashMultiFun",
     "QuadraticMultiFun",
     "BilinearMultiFun",
     "PolynomialMultiFun",
@@ -2343,6 +2351,30 @@ class TableMultiFun(BaseMultiFun):
 
     mapping: dict[tuple, Any]
 
+    def to_dict(
+        self, python_class_identifier=PYTHON_CLASS_IDENTIFIER
+    ) -> dict[str, Any]:
+        """Serialize; the tuple keys are stored as ``[key, value]`` pairs."""
+        if not needs_mapping_items(self.mapping):
+            return super().to_dict(python_class_identifier=python_class_identifier)
+        return {
+            python_class_identifier: get_full_type_name(type(self)),
+            "mapping_items": mapping_to_items(self.mapping, python_class_identifier),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict, python_class_identifier=PYTHON_CLASS_IDENTIFIER):
+        """Deserialize, accepting both stored forms of the mapping."""
+        if isinstance(d, dict) and "mapping_items" in d:
+            d = dict(d)
+            d.pop(python_class_identifier, None)
+            return cls(
+                mapping=items_to_mapping(
+                    d.pop("mapping_items"), python_class_identifier
+                )
+            )
+        return super().from_dict(d, python_class_identifier=python_class_identifier)
+
     def minmax(self, input: Iterable[Issue]) -> tuple[float, float]:
         """Find the min/max values by sampling all value combinations."""
         return self._minmax(input)
@@ -2589,6 +2621,93 @@ class LambdaMultiFun(BaseMultiFun):
     def __call__(self, x: Any) -> float:
         """Evaluate the wrapped function at value tuple x and add the bias."""
         return self.f(x) + self.bias
+
+
+@define(frozen=True)
+class ValueHashMultiFun(BaseMultiFun):
+    r"""Deterministic pseudo-random multi-issue value function.
+
+    Scores a tuple of issue values by summing a per-value term::
+
+        term(v) = float(v)                  if numeric_as_is and v is a number
+                  stable_hash(v) % modulus  otherwise
+        f(x) = g(sum(term(v) for v in x)) / divisor + offset + bias
+
+    where ``g`` divides by ``len(x)`` when ``mean`` and takes the absolute value
+    when ``absolute``. Numbers hash as with `hash`; other values use a CRC32 of
+    their ``repr``, so (unlike `hash` on strings) the result is the same in every
+    process. Random GLA/GPA ufuns use it for factors too large for a table; unlike
+    a lambda it is saved as data and loads in safe mode.
+
+    Example:
+        >>> f = ValueHashMultiFun(modulus=10, numeric_as_is=True, mean=True)
+        >>> f((3, 5))
+        4.0
+    """
+
+    modulus: int = 100
+    numeric_as_is: bool = False
+    mean: bool = False
+    absolute: bool = False
+    divisor: float = 1.0
+    offset: float = 0.0
+    bias: float = 0
+
+    @staticmethod
+    def stable_hash(v: Any) -> int:
+        """`hash` for numbers, a CRC32 of ``repr`` for anything else."""
+        if isinstance(v, (int, float)):
+            return hash(v)
+        import zlib
+
+        return zlib.crc32(repr(v).encode("utf-8"))
+
+    def _raw(self, x: Any) -> float:
+        terms = (
+            float(v)
+            if self.numeric_as_is and isinstance(v, (int, float))
+            else self.stable_hash(v) % self.modulus
+            for v in x
+        )
+        s = sum(terms)
+        if self.absolute:
+            s = abs(s)
+        if self.mean:
+            s = s / len(x)
+        elif self.divisor != 1.0:
+            s = s / self.divisor
+        return s + self.offset if self.offset else s
+
+    def minmax(self, input: Iterable[Issue]) -> tuple[float, float]:
+        """Find the min/max values by evaluating over the issues."""
+        return self._minmax(input)
+
+    @lru_cache
+    def _minmax(self, input: Iterable[Issue]) -> tuple[float, float]:
+        return nonmonotonic_multi_minmax(input, self._raw)
+
+    def shift_by(self, offset: float) -> "ValueHashMultiFun":
+        """A copy with ``offset`` added."""
+        from attrs import evolve
+
+        return evolve(self, bias=self.bias + offset)
+
+    def scale_by(self, scale: float) -> LinearMultiFun:
+        """Scale operation (not implemented)."""
+        raise NotImplementedError()
+
+    @property
+    def dim(self) -> int:
+        """Return the number of issues (not implemented)."""
+        raise NotImplementedError()
+
+    def xml(self, indx, issues, bias: float = 0) -> str:
+        """Export to GENIUS XML format (not implemented)."""
+        raise NotImplementedError()
+
+    def __call__(self, x: Any) -> float:
+        """Evaluate at value tuple x."""
+        return self._raw(x) + self.bias
 
 
 @define(frozen=True)

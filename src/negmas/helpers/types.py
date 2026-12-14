@@ -5,16 +5,20 @@ Datatypes that do not directly relate to negotiation.
 
 from __future__ import annotations
 
+import builtins
+import os
 import sys
 import functools
 import importlib
 import json
 from collections.abc import MutableSet
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import Enum
 from os import PathLike
 from pathlib import Path
 from types import FunctionType, LambdaType
-from typing import Any, Callable, overload
+from typing import Any, Callable, Iterable, Iterator, overload
 
 import stringcase
 
@@ -24,6 +28,12 @@ __all__ = [
     "TYPE_START",
     "ReturnCause",
     "get_class",
+    "restrict_types",
+    "allowed_type_modules",
+    "safe_mode_from_env",
+    "SAFE_MODE_ENV",
+    "UnsafeTypeError",
+    "SAFE_BUILTIN_TYPES",
     "import_by_name",
     "get_full_type_name",
     "instantiate",
@@ -36,6 +46,108 @@ __all__ = [
 ]
 
 TYPE_START = "__TYPE__:"
+
+SAFE_BUILTIN_TYPES: frozenset[str] = frozenset(
+    {
+        "bool",
+        "bytes",
+        "complex",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "set",
+        "str",
+        "tuple",
+    }
+)
+"""Builtin types that `get_class` may resolve while types are restricted."""
+
+SAFE_MODE_ENV = "NEGMAS_SAFE_MODE"
+"""Environment variable giving the default ``safe_mode`` (``1``/``true``/``yes``/
+``on`` or ``0``/``false``/``no``/``off``)."""
+
+
+def safe_mode_from_env(default: bool) -> bool:
+    """The ``safe_mode`` to use when the caller did not pass one.
+
+    Reads `SAFE_MODE_ENV` (``NEGMAS_SAFE_MODE``); returns ``default`` when it is not
+    set or not recognized.
+    """
+    value = os.environ.get(SAFE_MODE_ENV, "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
+_ALLOWED_TYPE_MODULES: ContextVar[tuple[str, ...] | None | _Unset] = ContextVar(
+    "negmas_allowed_type_modules", default=_UNSET
+)
+
+
+class UnsafeTypeError(ValueError):
+    """Raised when data names a type (or carries a pickled object) that is not
+    allowed while types are restricted (see `restrict_types`)."""
+
+
+def allowed_type_modules() -> tuple[str, ...] | None:
+    """The packages `get_class` may resolve types from, or None if unrestricted."""
+    value = _ALLOWED_TYPE_MODULES.get()
+    return None if isinstance(value, _Unset) else value
+
+
+def type_policy_is_set() -> bool:
+    """Whether an enclosing `restrict_types` block decided the policy (either way)."""
+    return not isinstance(_ALLOWED_TYPE_MODULES.get(), _Unset)
+
+
+@contextmanager
+def restrict_types(modules: Iterable[str] | None) -> Iterator[None]:
+    """Restricts `get_class` (and so `negmas.serialization.deserialize`) to safe types.
+
+    Within the block, a type name read from data resolves only to a class
+    defined in one of ``modules`` (a package also allows its subpackages) or to one
+    of `SAFE_BUILTIN_TYPES`. Anything else, as well as pickled objects inside the
+    data, raises `UnsafeTypeError` before any module outside ``modules`` is imported
+    and before anything is called. Use it whenever the data may come from someone
+    else (e.g. a downloaded scenario).
+
+    Args:
+        modules: Packages or modules whose classes may be loaded, e.g.
+            ``("negmas.outcomes", "negmas.preferences")``. ``None`` lifts any
+            enclosing restriction (the old, unrestricted behaviour).
+    """
+    token = _ALLOWED_TYPE_MODULES.set(None if modules is None else tuple(modules))
+    try:
+        yield
+    finally:
+        _ALLOWED_TYPE_MODULES.reset(token)
+
+
+def _in_modules(module: str, allowed: tuple[str, ...]) -> bool:
+    return any(module == m or module.startswith(m + ".") for m in allowed)
+
+
+def _check_allowed_module(module: str, name: str, allowed: tuple[str, ...]) -> None:
+    if module == "builtins":
+        if name not in SAFE_BUILTIN_TYPES:
+            raise UnsafeTypeError(f"Refusing to load builtins.{name}")
+        return
+    if not _in_modules(module, allowed):
+        raise UnsafeTypeError(
+            f"Refusing to load {module}.{name}: types may only come from "
+            f"{', '.join(allowed)}. Pass safe_mode=False (or add the package to the "
+            "allowed modules) only if you trust the data."
+        )
 
 
 class ReturnCause(Enum):
@@ -189,11 +301,31 @@ def get_class(
             stacklevel=2,
         )
         class_name = new_name
+    allowed = allowed_type_modules()
     if len(modules) < 2:
+        if allowed is not None:
+            if class_name in SAFE_BUILTIN_TYPES:
+                return getattr(builtins, class_name)
+            raise UnsafeTypeError(
+                f"Refusing to load {class_name!r}: types must be fully qualified"
+            )
         return eval(class_name, scope)
     module_name = ".".join(modules[:-1])
+    if allowed is not None and not any(
+        m.startswith(module_name + ".") for m in allowed
+    ):
+        # a parent package of an allowed one (e.g. ``negmas``) may re-export the
+        # allowed classes; the class itself is checked after the lookup
+        _check_allowed_module(module_name, class_name, allowed)
     module = importlib.import_module(module_name)
-    return getattr(module, class_name)
+    result = getattr(module, class_name)
+    if allowed is not None:
+        if not isinstance(result, type):
+            raise UnsafeTypeError(
+                f"Refusing to load {module_name}.{class_name}: not a class"
+            )
+        _check_allowed_module(result.__module__, result.__name__, allowed)
+    return result
 
 
 def instantiate(

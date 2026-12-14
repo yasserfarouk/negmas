@@ -11,6 +11,7 @@ import negmas
 import negmas.outcomes as O
 import negmas.preferences as P
 from negmas.inout import Scenario
+from negmas.serialization import UnsafeTypeError
 from negmas.outcomes import (
     ContiguousIssue,
     IntIssue,
@@ -81,7 +82,8 @@ def test_nested_record_roundtrips(which):
         ]
 
 
-def test_scenario_with_list_of_records_roundtrips(tmp_path):
+def test_scenario_with_list_of_records_roundtrips(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEGMAS_SAFE_MODE", raising=False)
     os = make_os([make_issue(["fast", "slow"], "ship"), lots()], name="trade")
     lot_value = RecordAdditiveFun(
         (
@@ -103,7 +105,11 @@ def test_scenario_with_list_of_records_roundtrips(tmp_path):
     Scenario(outcome_space=os, ufuns=(u,)).dumpas(
         tmp_path, "yml", save_stats=False, save_info=False
     )
-    loaded = Scenario.load(tmp_path)
+    # the ufun holds lambdas (pickled code): safe mode refuses it (#122) ...
+    with pytest.raises(UnsafeTypeError):
+        Scenario.load(tmp_path)
+    # ... and the old behaviour loads it
+    loaded = Scenario.load(tmp_path, safe_mode=False)
     assert loaded is not None
     assert loaded.outcome_space.issues == os.issues
     o = ("fast", ((5, 2, 1.0, "ab", "red"), (7, 1, 0.0, "b", "blue")))

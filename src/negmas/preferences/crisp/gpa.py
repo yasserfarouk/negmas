@@ -21,6 +21,7 @@ from ..value_fun import (
     BaseMultiFun,
     LambdaFun,
     LambdaMultiFun,
+    ValueHashMultiFun,
     TableFun,
     TableMultiFun,
 )
@@ -445,25 +446,16 @@ class GPAUtilityFunction(UtilityFunction):
                             mapping = {c: random.uniform(0.1, 1.0) for c in combos}
                             func = TableMultiFun(mapping=mapping)
                         else:
-                            func = LambdaMultiFun(
-                                f=lambda x: (
-                                    abs(sum(hash(v) % 100 for v in x)) / 100.0 + 0.1
-                                )
+                            func = ValueHashMultiFun(
+                                modulus=100, absolute=True, divisor=100.0, offset=0.1
                             )
                     else:
-                        func = LambdaMultiFun(
-                            f=lambda x: (
-                                abs(
-                                    sum(
-                                        float(v)
-                                        if isinstance(v, (int, float))
-                                        else hash(v) % 10
-                                        for v in x
-                                    )
-                                )
-                                / len(x)
-                                + 0.1
-                            )
+                        func = ValueHashMultiFun(
+                            modulus=10,
+                            numeric_as_is=True,
+                            mean=True,
+                            absolute=True,
+                            offset=0.1,
                         )
 
             factors.append((selected_indices, func))

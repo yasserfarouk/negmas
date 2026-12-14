@@ -275,6 +275,33 @@ Scenarios can also be read from the common on-disk formats::
 and written back with ``scenario.dumpas(folder, type="yml")`` /
 ``to_genius_folder(...)`` / ``to_yaml(...)``.
 
+Loading scenarios you did not write
+-----------------------------------
+
+A YAML scenario names the Python classes of its outcome space and ufuns. By
+default the YAML loaders (``Scenario.load``, ``from_yaml_folder`` and
+``from_yaml_files``) run in *safe mode*: they only build classes from
+``negmas.outcomes``, ``negmas.preferences`` and ``negmas.helpers.prob``, and
+refuse pickled values (except the functions negmas itself pickles for random
+linear ufuns). A file asking for anything else raises ``UnsafeTypeError``
+instead of running code:
+
+.. code-block:: python
+
+    from negmas.serialization import SCENARIO_TYPE_MODULES
+
+    Scenario.load(folder)  # safe for downloaded scenarios
+    Scenario.load(folder, allowed_modules=SCENARIO_TYPE_MODULES + ("mypackage",))
+    Scenario.load(folder, safe_mode=False)  # old behaviour: files you wrote yourself
+
+``safe_mode=False`` restores the old behaviour and is needed for scenarios whose
+ufuns hold lambdas or other pickled code. To change the default everywhere, set
+the environment variable ``NEGMAS_SAFE_MODE`` (``0`` turns safe mode off for the
+scenario loaders, ``1`` also turns it on for ``negmas.serialization.deserialize``,
+which is otherwise unrestricted). ``deserialize`` also takes ``safe_mode=`` and
+``allowed_modules=`` directly, and ``negmas.serialization.restrict_types(modules)``
+applies the restriction to everything inside a ``with`` block.
+
 Caching utility-function inverses
 ---------------------------------
 
