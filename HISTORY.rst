@@ -23,6 +23,10 @@ Unreleased
 
 **Fixed:**
 
+* [negotiators] ``Controller.create_negotiator``/``make_negotiator`` no longer
+  write the arguments of one call into the controller's default negotiator
+  parameters. After one ``create_negotiator(id=X, ...)`` every later negotiator
+  reused ``X`` and replaced the previous one in the controller.
 * [situated] Contracts are signed, reported to agents (``on_contracts_finalized``)
   and logged in the same order in every process. They were kept in plain sets,
   so their order changed with ``PYTHONHASHSEED`` even in a seeded world; they now

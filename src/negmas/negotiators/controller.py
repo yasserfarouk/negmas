@@ -281,7 +281,8 @@ class Controller(Rational, Generic[TNMI, TState, TControlledNegotiator]):
                 "No negotiator type is passed and no default negotiator type is defined for this "
                 "controller"
             )
-        args = self.__default_negotiator_params
+        # copy: the arguments of one call must not become the defaults of the next
+        args = dict(self.__default_negotiator_params)
         if kwargs:
             args.update(kwargs)
         return negotiator_type(name=name, parent=self, **args)  # type: ignore I already make sure it is a class in advance
