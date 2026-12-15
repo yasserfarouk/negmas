@@ -1,6 +1,21 @@
 History
 =======
 
+Unreleased
+----------
+
+**Fixed:**
+
+* [st] (reported by Pieter Jooste, with the two fixes below)
+  ``HillClimbingSTMechanism`` explores the correct neighbors of integer range
+  issues. It could only jump to the minimum value; it now moves one step up or
+  down (respecting ``step``). Optional issues no longer raise an error.
+* [st] ``HillClimbingSTMechanism`` no longer returns a nested agreement
+  (``((3, 3),)``) when it runs out of neighbors at an outcome that some negotiator
+  rejects. The negotiation now ends as broken with no agreement.
+* [st] ``HillClimbingSTMechanism`` picks the next neighbor uniformly. The last one
+  was twice as likely as any other.
+
 Release 0.19.0
 --------------
 

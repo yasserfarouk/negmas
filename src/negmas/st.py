@@ -14,7 +14,8 @@ from negmas.common import NegotiatorMechanismInterface, MechanismAction
 from negmas.negotiators.simple import BinaryComparatorNegotiator
 
 from .mechanisms import Mechanism, MechanismState, MechanismStepResult
-from .outcomes import Outcome
+from .outcomes import ContiguousIssue, Issue, Outcome
+from .outcomes.optional_issue import OptionalIssue
 
 __all__ = ["VetoSTMechanism", "HillClimbingSTMechanism"]
 
@@ -349,32 +350,32 @@ class HillClimbingSTMechanism(VetoSTMechanism):
         **kwargs: keyword arguments to be passed to the base Mechanism
     """
 
+    @staticmethod
+    def _neighbor_values(issue: Issue, value) -> list:
+        """Values that `issue` can move to from `value` in a single step."""
+        if isinstance(issue, OptionalIssue):
+            if value is None:
+                return list(issue.base.all)
+            return [None] + HillClimbingSTMechanism._neighbor_values(issue.base, value)
+        if isinstance(issue, ContiguousIssue):
+            return [
+                v for v in (value - issue.step, value + issue.step) if issue.is_valid(v)
+            ]
+        return [v for v in issue.all if v != value]
+
     def neighbors(self, outcome: Outcome) -> list[Outcome]:
-        """Returns all neighbors
+        """Returns all neighbors of the given outcome.
 
-        Neighbor is an outcome that differs any one of the issues from the original outcome.
+        A neighbor differs from the original outcome in exactly one issue. Integer
+        range issues (`ContiguousIssue`) move one step up or down within their limits.
+        All other issues can move to any of their other values. An optional issue can
+        also move to `None`, and from `None` to any value.
         """
-
-        neighbors = []
-        for i, issue in enumerate(self.issues):
-            values = []
-            if isinstance(issue.values, list):
-                values = issue.values
-            if isinstance(issue.values, int):
-                values = [max(0, outcome[i] - 1), min(outcome[i] + 1, issue.values)]
-            if isinstance(issue.values, tuple):
-                delta = random.random() * (issue.values[0] - issue.values[0])
-                values.append(max(issue.values[0], outcome[i] - delta))
-                values.append(min(outcome[i] + delta, issue.values[0]))
-
-            for value in values:
-                neighbor = list(deepcopy(outcome))
-                if neighbor[i] == value:
-                    continue
-                neighbor[i] = value
-                neighbors.append(tuple(neighbor))
-
-        return neighbors
+        return [
+            (*outcome[:i], value, *outcome[i + 1 :])
+            for i, issue in enumerate(self.issues)
+            for value in self._neighbor_values(issue, outcome[i])
+        ]
 
     def __init__(self, *args, **kwargs):
         """Initializes the instance."""
@@ -403,16 +404,22 @@ class HillClimbingSTMechanism(VetoSTMechanism):
 
         if len(self.possible_offers) == 0:
             return None
-        return self.possible_offers.pop(
-            random.randint(0, len(self.possible_offers)) - 1
-        )
+        return self.possible_offers.pop(random.randrange(len(self.possible_offers)))
 
     def __call__(self, state: STState, action=None) -> MechanismStepResult:
         """Single round of the protocol"""
 
         new_offer = self.next_outcome(state.current_offer)
         if new_offer is None:
-            state.agreement = (state.current_offer,)
+            # A local optimum: no neighbor is better for everyone. It is an agreement
+            # only if everyone accepts it. Otherwise, the negotiation fails.
+            if all(
+                neg.is_acceptable_as_agreement(state.current_offer)
+                for neg in self.negotiators
+            ):
+                state.agreement = state.current_offer
+            else:
+                state.broken = True
             return MechanismStepResult(state)
 
         responses = []
