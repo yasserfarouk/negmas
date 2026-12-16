@@ -117,6 +117,12 @@ negui = "negmas.gui.app:cli"
 
 # --- Tool Configurations ---
 
+[tool.uv]
+# Only limits uv.lock (development and CI), not what users can install. Patched
+# releases of pillow, filelock, tornado and soupsieve need Python >= 3.11.5, so
+# locking for older versions would keep their vulnerable releases in uv.lock.
+environments = ["python_full_version >= '3.11.5'"]
+
 
 [tool.flake8]
 exclude = ["docs"]

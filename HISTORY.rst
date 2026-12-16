@@ -16,6 +16,13 @@ Unreleased
 * [st] ``HillClimbingSTMechanism`` picks the next neighbor uniformly. The last one
   was twice as likely as any other.
 
+**Dependencies:**
+
+* [deps] ``uv.lock`` moves to patched releases of filelock, mistune, pillow,
+  soupsieve and tornado (40 Dependabot alerts). The lockfile now covers Python
+  3.11.5 and later only, as the patched releases need it. This affects development
+  and CI, not the Python versions negmas can be installed on.
+
 Release 0.19.0
 --------------
 
