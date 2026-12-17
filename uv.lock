@@ -2500,7 +2500,7 @@ wheels = [
 
 [[package]]
 name = "negmas"
-version = "0.19.0"
+version = "0.19.1"
 source = { editable = "." }
 dependencies = [
     { name = "attrs" },
