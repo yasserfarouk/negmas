@@ -163,6 +163,10 @@ You must do the following steps for doing a release:
 9. push with tags and monitor again.
 10. after pypi is updated from github actions confim the version.
 11. make a release on github which includes the changes for this release from HISTORY.rst.
+12. once the new version is confirmed on PyPI, run the `upgrade-negmas-dependents` skill
+    (`~/.claude/skills/upgrade-negmas-dependents/`) without being asked. It tests every project that
+    depends on negmas against the new version and makes the ones that pass require it. Public repos
+    are upgraded and pushed automatically; ask me which private repos to include.
 
 ## Offer constraints and their adapter
 
